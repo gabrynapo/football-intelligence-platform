@@ -46,12 +46,51 @@ The season-comparison view charts team xG and player xA, goals versus xG, and
 points versus xPTS. Team xG is taken from the standing export; it is never
 replaced by a sum of player xG.
 
-Historical exports hold season aggregates, so historical fixture-level charts and
-the next-match card are deliberately unavailable. The live season includes fixtures
-and shows cumulative points, goals, form, xG and xGA when Understat supplies
-completed match data. Understat has no authoritative kickoff timezone in this
-resource; live fixtures are displayed at day precision rather than with invented
-times.
+Historical exports hold season aggregates. When `scripts/fetch_matches.py` has saved
+ESPN fixtures for a season, they replace Understat's fixture list for that season, so
+past seasons also get the fixture table, cumulative points, goals, form and the
+home/away summary. For the current season, Understat's match xG is copied onto the
+ESPN fixture played on the same day (or a neighbouring day when it is the only
+candidate, because Understat dates have no timezone) with Brighton on the same side;
+otherwise xG stays empty. A match in progress is shown as "In play" and never counted
+as a result. Without ESPN files, a season keeps its previous behaviour: Understat
+fixtures at day precision for the live season, an availability message for history.
+
+When the saved ESPN table (`standings-<season>.json`, current season only) shows more
+Brighton matches than the Understat snapshot, the season's results record switches to
+ESPN: points, position, points per match, goals and W/D/L in the overview, and ESPN's
+table (with goal difference) at the top of the Standings tab. Understat's table with
+the advanced columns moves into an expander labelled with the number of matches it
+covers. xG, xGA, expected points and xA are never mixed with ESPN numbers: they stay
+Understat's, and a caption says how many matches they cover. When Understat catches
+up, its own record is used again. Season comparison and league context still use the
+Understat snapshot.
+
+Club crests appear left of the club name in the standings tables and left of the
+opponent in the fixture table. They are ESPN's public crest images
+(`a.espncdn.com/i/teamlogos/soccer/500/<id>.png`), loaded by the viewer's browser, so
+they need an internet connection; without one the cell is empty and the table still
+works. Understat rows carry names only, so each name is matched to an ESPN club saved
+for the same season when all its words appear in one of that club's ESPN names, or the
+reverse ("Tottenham" / "Tottenham Hotspur"); an ambiguous or unknown name gets no
+crest. All 120 club-seasons saved for 2021/22 to 2026/27 match.
+
+Each finished ESPN fixture has a Details link (`?match=espn:<id>`) that opens a match
+page in a new browser tab, read from `data/matches/espn/match-<id>.json`. It shows
+the score and half-time score, kickoff in Rome time, venue, referee and attendance; a
+timeline of goals, penalties, own goals, cards and substitutions; ESPN team
+statistics as paired bars (Brighton blue, the opponent grey, home or away); and the
+lineups on one vertical pitch, the home side in the lower half attacking up and the
+away side mirrored above, followed by both benches.
+
+ESPN position codes name formation slots rather than roles (`LM` is a holding
+midfielder in a 4-2-3-1 and a wing-back in a 3-4-2-1), so the pitch does not place
+players by code alone. Starters are ordered from goal to attack by a depth per code,
+the formation string (for example 4-2-3-1) splits that order into lines, and each
+line is ordered left to right (`LB`, `CD-L`, `CD-R`, `RB`). Across all 402 saved
+lineups the drawn shape matches the stated formation. A missing or inconsistent
+formation falls back to one line per depth level. Names from ESPN are always
+escaped as text.
 
 ## Transfer rows and totals
 

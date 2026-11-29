@@ -37,6 +37,7 @@ def match_rows(payload, team_id, now=None):
                               else (expected.get("away"), expected.get("home")))
         rows.append({"id": match_id, "date": date, "matchday": match.get("matchday"),
                      "opponent": (away if home_game else home).get("shortName") or (away if home_game else home).get("name", "To be confirmed"),
+                     "opponent_id": (away if home_game else home).get("id"),
                      "venue": "Home" if home_game else "Away", "status": match.get("status"),
                      "gf": goals_for if played else None, "ga": goals_against if played else None,
                      "xg": xg_for if played else None, "xga": xg_against if played else None,

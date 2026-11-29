@@ -2,7 +2,7 @@
 
 import json
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .storage import Dataset
@@ -61,3 +61,6 @@ class ApiDashboardSource:
 
     def player_history(self, refresh=False):
         return self._get("/api/v1/brighton/player-history", refresh)
+
+    def match(self, match_id):
+        return self._get("/api/v1/matches/" + quote(str(match_id), safe=":"), refresh=False)

@@ -79,6 +79,12 @@ def comparison(response: Response, refresh: bool = False, source: UnderstatSourc
     return deliver(source.comparison(refresh=refresh), response)
 
 
+@app.get("/api/v1/matches/{match_id}", response_model=DatasetResponse)
+def match(response: Response, match_id: str = PathParameter(pattern=r"^espn:\d{1,12}$"),
+          source: UnderstatSource = Depends(get_source)) -> dict:
+    return deliver(source.match(match_id), response)
+
+
 @app.get("/api/v1/brighton/player-history", response_model=DatasetResponse)
 def player_history(response: Response, refresh: bool = False, source: UnderstatSource = Depends(get_source)) -> dict:
     return deliver(source.player_history(refresh=refresh), response)

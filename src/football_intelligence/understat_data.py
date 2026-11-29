@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from .espn_data import (BRIGHTON_ID as ESPN_BRIGHTON_ID, attach_expected_goals, read_match, read_season,
+                        read_standings, team_logos)
 from .storage import Dataset, LockUnavailable, ROOT, exclusive_run, read_json, write_json
 
 logger = logging.getLogger(__name__)
@@ -30,6 +32,8 @@ INTEGER_COLUMNS = {"number", "apps", "min", "goals", "NPG", "a", "matches", "win
                    "ga", "points", "deep", "deep_allowed", "shots", "key_passes", "yellow_cards", "red_cards", "player_id"}
 PER90 = {"xG90": ("xG",), "NPxG90": ("NPxG",), "xA90": ("xA",), "xG90xA90": ("xG", "xA"),
          "NPxG90xA90": ("NPxG", "xA"), "xGChain90": ("xGChain",), "xGBuildup90": ("xGBuildup",)}
+# Results-only team fields that ESPN can supply when the Understat snapshot is older.
+RECORD_FIELDS = ("number", "matches", "wins", "draws", "loses", "goals", "ga", "points")
 # Fields shared by historical CSV rows and live rows, used for player trends across seasons.
 TREND_FIELDS = ("player", "apps", "min", "goals", "NPG", "a", "xG", "NPxG", "xA", *PER90)
 
@@ -200,11 +204,42 @@ class UnderstatSource:
                 data = dict(result.data)
                 data["team"] = next((row for row in data["standings"] if is_brighton(row["team"])), None)
                 data["totals"] = player_totals(data["players"])
+                espn = read_season(self.root, season)
+                if espn and espn["matches"]:
+                    # Saved ESPN fixtures replace Understat's list; Understat keeps supplying match xG.
+                    data["matches"] = attach_expected_goals(espn["matches"], data.get("matches"), data.get("brighton_team_id"))
+                    data.update(brighton_team_id=ESPN_BRIGHTON_ID, match_details_available=True,
+                                notes=data.get("notes", []) + [f"Fixtures and results: ESPN, saved {str(espn.get('fetched_at'))[:10]}."])
+                data["logos"] = team_logos([row["team"] for row in data["standings"]], self.root, season)
+                team = data["team"] or {}
+                data["record"] ={"source": "Understat", "fetched_at": result.fetched_at, **{k: team.get(k) for k in RECORD_FIELDS}}
+                data["league_table"] = None
+                table = read_standings(self.root, season)
+                espn_row = next((r for r in table["table"] if r["team_id"] == ESPN_BRIGHTON_ID), None) if table else None
+                if espn_row and espn_row["matches"] > (team.get("matches") or 0):
+                    # Understat is behind (for example during maintenance): results and the table come from
+                    # the newer ESPN download, while xG-based metrics stay Understat's and say what they cover.
+                    data["record"] = {"source": "ESPN", "fetched_at": table.get("fetched_at"), **{k: espn_row[k] for k in RECORD_FIELDS}}
+                    data["league_table"] = table["table"]
+                    data["notes"] = data.get("notes", []) + [
+                        f"Results, points and table: ESPN after {espn_row['matches']} matches (saved {str(table.get('fetched_at'))[:10]}). "
+                        f"xG, xGA, expected points and xA: Understat after {team.get('matches') or 0} matches."]
                 result.data = data
             return result
         except (OSError, ValueError, TypeError, KeyError):
             return Dataset(None, None, "Invalid Understat season data. Check the CSV schema, numeric values and duplicate rows.",
                            error_code="invalid_data")
+
+    def match(self, match_id):
+        """One saved ESPN match page; never downloads."""
+        try:
+            detail = read_match(self.root, match_id)
+        except ValueError:
+            return Dataset(None, None, "This match link is not valid.", error_code="invalid_match")
+        if not detail:
+            return Dataset(None, None, "This match has not been downloaded yet. Run scripts/fetch_matches.py.",
+                           error_code="missing_data")
+        return Dataset(detail, detail.get("fetched_at"))
 
     def _select(self, season, resource, refresh):
         result = self.season(season, refresh)

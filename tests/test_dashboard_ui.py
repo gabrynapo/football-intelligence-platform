@@ -18,7 +18,11 @@ from football_intelligence.understat_data import UnderstatSource
 from football_intelligence.understat_live import normalize_live
 from understat_view import last_five_card, stat_card, value_line
 from squad_view import position_label
+from match_view import formation_lines, short_name
 from understat_fixtures import NOW, live_payload, write_season
+from espn_fixtures import write_espn, write_espn_standings
+
+CREST = "https://a.espncdn.com/i/teamlogos/soccer/500/{}.png"
 from metric_labels import PLAYER_LABELS, TEAM_LABELS
 
 
@@ -142,6 +146,70 @@ class DashboardUITests(unittest.TestCase):
         self.assertEqual(split["Played"].tolist(), [1, 0])
         self.assertEqual(split.loc[0, "xG / match"], 1.7)
         self.assertTrue(pd.isna(split.loc[1, "xG / match"]))  # No away match yet: unknown, not zero.
+
+    def test_past_season_fixtures_link_to_match_pages(self):
+        write_espn(Path(self.tmp.name))
+        app = self.app()
+        app.sidebar.selectbox[0].select(2024).run()
+        self.assertFalse(app.exception)
+        fixtures = next(e.value for e in app.dataframe if "BHA score" in e.value.columns)
+        self.assertEqual(fixtures["BHA score"].tolist(), ["2–1", "0–0"])
+        self.assertEqual(fixtures["Details"].tolist(), ["?match=espn:900", "?match=espn:901"])
+        self.assertEqual(list(fixtures.columns[1:3]), ["Logo", "Opponent"])  # Crest left of the opponent.
+        self.assertEqual(fixtures["Logo"].tolist(), [CREST.format(359), CREST.format(363)])
+        standings = next(e.value for e in app.dataframe if "Team" in e.value.columns and len(e.value) > 1)
+        self.assertEqual(list(standings.columns[1:3]), ["Logo", "Team"])
+        self.assertEqual(standings["Logo"].tolist(), [CREST.format(331), CREST.format(359)])
+
+    def test_newer_espn_results_fill_overview_and_standings(self):
+        write_espn_standings(Path(self.tmp.name), brighton_played=3)
+        app = self.app()
+        self.assertFalse(app.exception)
+        cards = {m.label: m.value for m in app.metric}
+        self.assertEqual((cards["Points earned"], cards["Position"], cards["Goals for"]), ("7", "1", "5"))
+        self.assertEqual(cards["Expected goals · xG"], "1.70")  # Still Understat, labelled as such.
+        self.assertTrue(any("Expected metrics: Understat snapshot after 1 matches" in c.value for c in app.caption))
+        table = next(e.value for e in app.dataframe if "GD" in e.value.columns)
+        self.assertEqual(table["Points"].tolist(), [7, 3])
+        self.assertEqual(table["Logo"].tolist(), [CREST.format(331), CREST.format(359)])
+        self.assertEqual(table["GD"].tolist(), [4, -2])
+
+    def test_match_page_opens_from_the_link_and_escapes_names(self):
+        write_espn(Path(self.tmp.name))
+        from streamlit.testing.v1 import AppTest
+        app = AppTest.from_file(str(ROOT / "app/streamlit_app.py"), default_timeout=20)
+        app.query_params["match"] = "espn:900"
+        app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual([tab.label for tab in app.tabs], ["Summary", "Statistics", "Lineups"])
+        page = " ".join(m.value for m in app.markdown)
+        self.assertIn('class="pitch"', page)
+        self.assertIn(f'<img class="crest-badge" src="{CREST.format(331)}" alt="">', page)
+        self.assertIn(f'<img class="crest-badge" src="{CREST.format(359)}" alt="">', page)
+        self.assertIn("Brighton &amp; Hove Albion · 4-2-3-1", page)
+        self.assertIn("↑ 65&#x27; for &lt;b&gt;Scorer&lt;/b&gt;", page)  # Bench: who came on, when, for whom.
+        self.assertIn("2 – 1", page)
+        self.assertIn("Half time 1 – 0", page)
+        self.assertIn("&lt;b&gt;Scorer&lt;/b&gt;", page)
+        self.assertNotIn("<b>Scorer</b>", page)  # ESPN names are text, never markup.
+        app.query_params["match"] = "espn:999"
+        app.run()
+        self.assertTrue(any("not been downloaded" in e.value for e in app.error))
+        self.loader.assert_not_called()
+
+    def test_formation_lines_follow_the_formation_from_left_to_right(self):
+        def lineup(*codes):
+            return [{"position": code, "name": code} for code in codes]
+        shape = lambda codes, formation: [[p["position"] for p in line] for line in formation_lines(lineup(*codes), formation)]
+        # Real ESPN codes: LM/RM are the holding pair in a 4-2-3-1 and wing-backs in a 3-4-2-1.
+        self.assertEqual(shape(("G", "CD-L", "CD-R", "LB", "RB", "AM", "LM", "RM", "F", "AM-L", "AM-R"), "4-2-3-1"),
+                         [["G"], ["LB", "CD-L", "CD-R", "RB"], ["LM", "RM"], ["AM-L", "AM", "AM-R"], ["F"]])
+        self.assertEqual(shape(("G", "CD", "CD-L", "CD-R", "CM-L", "CM-R", "LM", "RM", "F", "CF-L", "CF-R"), "3-4-2-1"),
+                         [["G"], ["CD-L", "CD", "CD-R"], ["LM", "CM-L", "CM-R", "RM"], ["CF-L", "CF-R"], ["F"]])
+        # Missing formation: one line per depth level, never a crash.
+        self.assertEqual(shape(("G", "CD-R", "CD-L", "F"), None), [["G"], ["CD-L", "CD-R"], ["F"]])
+        self.assertEqual([short_name(n) for n in ("Jan Paul van Hecke", "Maxim De Cuyper", "Kaoru Mitoma", "Igor")],
+                         ["van Hecke", "De Cuyper", "Mitoma", "Igor"])
 
     def test_live_player_table_shows_readable_position_next_to_name(self):
         app = self.app()

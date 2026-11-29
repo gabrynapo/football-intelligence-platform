@@ -47,9 +47,18 @@ with a stale-data warning when one is available.
   non-penalty measures, xGChain, xGBuildup, all supplied per-90 columns, filters,
   profiles and CSV export. Live data also includes position, shots, key passes and cards.
 
-Historical CSVs contain season aggregates, not individual fixtures. They cannot
-support historical match-by-match charts. Those views show an availability message
-while all other season information remains accessible.
+Historical CSVs contain season aggregates, not individual fixtures. Fixtures, results
+and match pages for every season come from **ESPN's public API**, downloaded once with
+`scripts/fetch_matches.py` (see below). Without that download, past seasons show an
+availability message while all other season information remains accessible.
+
+**Match pages:** each finished fixture in the Matches tab has a **Details** link that
+opens the match in a new browser tab (`?match=espn:<id>`): score and half-time,
+venue, referee and attendance, a goals/cards/substitutions timeline, team statistics
+(possession, shots, passes, corners, fouls…), and both lineups drawn on a pitch in
+their formation, with goals, cards and substitution minutes, plus the benches. For the current season, Understat's match xG is
+attached to each ESPN fixture played on the same day. ESPN provides no xG; past
+seasons show xG columns empty until Understat match data is added.
 
 Some player rows combine clubs, such as `Arsenal,Brighton`. These rows remain visible
 and flagged, but are excluded from Brighton-only player totals and charts. Affected
@@ -63,8 +72,18 @@ contributions are never summed as team totals.
 ```powershell
 .venv/Scripts/python.exe scripts/check_understat.py
 .venv/Scripts/python.exe scripts/extract_brighton.py
+.venv/Scripts/python.exe scripts/fetch_matches.py          # or: fetch_matches.py 2026
 .venv/Scripts/python.exe -m unittest discover -s tests -v
 ```
+
+`fetch_matches.py` saves Brighton's fixtures for 2021/22 to the current season and
+the detail of every finished match under `data/matches/espn/` (about 200 requests,
+one per second, no API key). For the current season it also saves ESPN's league table:
+when the Understat snapshot is behind (for example during Understat maintenance),
+points, position, goals and the Standings tab use the newer ESPN data, while xG, xGA,
+expected points and xA stay Understat's and state how many matches they cover. Finished matches already saved are skipped, so re-running
+it after a matchday only adds the new results. The dashboard never calls ESPN itself.
+ESPN's API is public but unofficial: use the data for personal and study purposes.
 
 The first command verifies and caches the current season. The second creates
 `data/processed/brighton-players_YYYY-YYYY.csv` for each local season, retaining
@@ -113,6 +132,7 @@ before this provider migration.
 | `GET /api/v1/seasons/{season}/matches` | Fixtures when match-level data exists |
 | `GET /api/v1/brighton/comparison` | Local seasons plus the saved current snapshot |
 | `GET /api/v1/brighton/player-history` | Brighton-only player rows per saved season, for trends |
+| `GET /api/v1/matches/{match_id}` | One saved ESPN match page, e.g. `espn:740598` |
 | `GET /api/v1/brighton/squad` | Compatibility alias for current-season participants |
 
 Season routes accept `?refresh=true`. Responses retain the `data`, `fetched_at`,

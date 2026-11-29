@@ -15,6 +15,7 @@ from football_intelligence.understat_data import UnderstatSource
 from football_intelligence.understat_live import normalize_live
 from football_intelligence.dashboard_client import ApiDashboardSource
 from understat_fixtures import NOW, live_payload, write_season
+from espn_fixtures import write_espn
 
 
 class UnderstatAPITests(unittest.TestCase):
@@ -55,6 +56,18 @@ class UnderstatAPITests(unittest.TestCase):
             self.assertEqual(sorted({(r["season"], r["player"]) for r in history}),
                              [(2024, "Another Albion"), (2024, "Test Albion"), (2026, "Current Albion")])
         self.loader.assert_called_once()
+
+    def test_match_page_endpoint_and_remote_client(self):
+        write_espn(Path(self.tmp.name))
+        found = self.client.get("/api/v1/matches/espn:900")
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json()["data"]["home"]["score"], 2)
+        self.assertEqual(self.client.get("/api/v1/matches/espn:999").json()["error_code"], "missing_data")
+        self.assertEqual(self.client.get("/api/v1/matches/not-a-match").status_code, 422)
+        with patch("football_intelligence.dashboard_client.urlopen",
+                   side_effect=lambda request, timeout: BytesIO(self.client.get(urlsplit(request.full_url).path).content)):
+            self.assertEqual(ApiDashboardSource("http://localhost:8000").match("espn:900").data["referee"], "Test Referee")
+        self.loader.assert_not_called()
 
     def test_current_failure_and_missing_historical_data_have_error_status(self):
         self.loader.side_effect = ConnectionError()

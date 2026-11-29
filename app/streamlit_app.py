@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "app"))
 from football_intelligence.analytics import season_label, season_options
 from football_intelligence.understat_data import UnderstatSource
 from football_intelligence.dashboard_client import ApiDashboardSource
+from match_view import render_match_page
 from understat_view import render_dashboard
 
 ROME = ZoneInfo("Europe/Rome")
@@ -43,6 +44,52 @@ h1,h2,h3 {letter-spacing:-.035em;}
 .form-sequence {display:flex;gap:8px;align-items:center;height:40px;}
 .form-badge {display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;font-size:14px;font-weight:800;}
 .form-badge-W {background:#dff4ec;color:#197355}.form-badge-D {background:#fff1d6;color:#986c1d}.form-badge-L {background:#fde6e4;color:#b14641}
+.back-link {display:inline-block;margin-top:18px;font-size:14px;font-weight:600;color:#135b9b;text-decoration:none;}
+.scoreboard {background:linear-gradient(115deg,#102c51,#135b9b);border-radius:20px;padding:26px 32px;color:white;margin:14px 0 8px;text-align:center;}
+.scoreboard .season {font-size:11px;letter-spacing:2px;font-weight:700;color:#9dc8f6;text-transform:uppercase;}
+.scoreboard .teams {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:24px;margin:14px 0 6px;}
+.scoreboard .team {font-size:24px;font-weight:750;display:flex;align-items:center;gap:14px;}
+.scoreboard .team.home {justify-content:flex-end;text-align:right;}
+.scoreboard .team.away {justify-content:flex-start;text-align:left;}
+.crest-badge {width:48px;height:48px;object-fit:contain;flex:none;filter:drop-shadow(0 1px 2px #0006);}
+.scoreboard .score {font-size:48px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;}
+.scoreboard .halftime {font-size:14px;color:#c6d9ed;}
+.scoreboard .meta {font-size:13px;color:#c6d9ed;margin-top:10px;}
+.timeline {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:6px 16px;}
+.tl-row {display:grid;grid-template-columns:1fr 64px 1fr;align-items:center;border-bottom:1px solid #eef2f8;padding:8px 0;}
+.tl-row:last-child {border-bottom:none;}
+.tl-side {display:flex;gap:10px;align-items:center;font-size:14px;color:#15253F;}
+.tl-side.home {justify-content:flex-start;text-align:right;flex-direction:row-reverse;}
+.tl-side span {color:#6c7e97;font-size:12px;}
+.tl-side .kind {font-size:11px;color:#6c7e97;text-transform:uppercase;letter-spacing:1px;}
+.tl-side .icon {font-size:18px;}
+.tl-minute {text-align:center;font-weight:750;color:#123456;font-size:13px;}
+.stat-list {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:12px 18px;}
+.stat-row {padding:8px 0;}
+.stat-values {display:flex;justify-content:space-between;font-size:14px;color:#15253F;margin-bottom:6px;}
+.stat-values span {color:#6c7e97;}
+.stat-bar {display:flex;gap:2px;height:8px;}
+.stat-bar div {border-radius:4px;}
+.pitch-wrap {max-width:540px;margin:8px auto 0;}
+.pitch-team {font-size:13px;font-weight:700;color:#123456;text-align:center;padding:6px 0;}
+.pitch {position:relative;aspect-ratio:68/105;border-radius:12px;overflow:hidden;
+  background:repeating-linear-gradient(180deg,#2f8f4e 0 9.09%,#2a8547 9.09% 18.18%);}
+.pitch .halfway {position:absolute;left:0;right:0;top:50%;border-top:2px solid #ffffff80;}
+.pitch .circle {position:absolute;left:50%;top:50%;width:26%;aspect-ratio:1;border:2px solid #ffffff80;border-radius:50%;transform:translate(-50%,-50%);}
+.pitch .box {position:absolute;left:21%;width:58%;height:15.7%;border:2px solid #ffffff80;box-sizing:border-box;}
+.pitch .six {position:absolute;left:37%;width:26%;height:5.2%;border:2px solid #ffffff80;box-sizing:border-box;}
+.pitch .top {top:0;border-top:none;} .pitch .bottom {bottom:0;border-bottom:none;}
+.pl {position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;width:86px;text-align:center;}
+.shirt {display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;font-size:12px;font-weight:800;border:2px solid white;box-shadow:0 1px 3px #0005;flex:none;}
+.pname {font-size:11px;font-weight:700;color:white;text-shadow:0 1px 2px #000b;margin-top:2px;max-width:86px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pmarks {font-size:10px;color:white;min-height:12px;text-shadow:0 1px 2px #000b;}
+.bench {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:12px 16px;margin:8px 0 12px;}
+.bench-title {font-weight:700;color:#123456;font-size:14px;margin-bottom:6px;}
+.bench-row {display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid #eef2f8;font-size:13px;color:#15253F;}
+.bench-row:last-child {border-bottom:none;}
+.bench-row span {color:#6c7e97;font-size:12px;}
+.bench .pmarks {text-shadow:none;}
+.bench .shirt {width:26px;height:26px;font-size:11px;box-shadow:none;}
 div[data-testid="stTabs"] {margin-top:24px;}
 button[data-baseweb="tab"] {font-size:15px;}
 @media(max-width:700px){.hero{padding:24px}.hero h1{font-size:29px}.block-container{padding-top:1rem}}
@@ -59,6 +106,11 @@ try:
     source = ApiDashboardSource(backend_url) if backend_url else UnderstatSource()
 except ValueError:
     st.error("FOOTBALL_API_BASE_URL must be a valid HTTP(S) backend URL.")
+    st.stop()
+match_id = st.query_params.get("match")
+if match_id:
+    # Opened from a fixture's Details link in a new browser tab: show only that match.
+    render_match_page(source, match_id)
     st.stop()
 catalog = source.catalog()
 if not catalog.data:
