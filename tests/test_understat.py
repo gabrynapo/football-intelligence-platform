@@ -103,6 +103,20 @@ class UnderstatTests(unittest.TestCase):
         self.assertEqual(self.source.comparison().data["rows"][0]["season"], 2024)
         self.assertEqual(self.loader.call_count, 1)
 
+    def test_player_history_uses_saved_seasons_and_excludes_combined_clubs(self):
+        write_season(self.root, 2023, transfers=False)
+        write_season(self.root, 2024)
+        history = self.source.player_history().data
+        self.assertEqual(sorted((r["season"], r["player"]) for r in history["rows"]),
+                         [(2023, "Another Albion"), (2023, "Test Albion"), (2024, "Another Albion"), (2024, "Test Albion")])
+        self.assertTrue(any("2024/2025: 1 row(s) combining clubs" in note for note in history["notes"]))
+        self.assertTrue(any("select this season" in note for note in history["notes"]))
+        self.loader.assert_not_called()
+        self.source.season(2026)
+        live = [r for r in self.source.player_history().data["rows"] if r["season"] == 2026]
+        self.assertEqual([(r["player"], r["min"], r["xG90"]) for r in live], [("Current Albion", 90, 1.7)])
+        self.assertEqual(self.loader.call_count, 1)
+
     def test_season_boundary_uses_rome_calendar_and_future_seasons_are_blocked(self):
         for timestamp, expected in (("2026-06-30T21:00:00+00:00", 2025), ("2026-06-30T23:00:00+00:00", 2026)):
             self.assertEqual(current_season(lambda: datetime.fromisoformat(timestamp).timestamp()), expected)

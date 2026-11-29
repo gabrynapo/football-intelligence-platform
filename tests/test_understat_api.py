@@ -51,6 +51,9 @@ class UnderstatAPITests(unittest.TestCase):
             self.assertEqual(remote.matches(2026).data["brighton_team_id"], "understat:220")
             self.assertEqual(len(remote.players(2026).data["players"]), 1)
             self.assertEqual(len(remote.comparison().data["rows"]), 2)
+            history = remote.player_history().data["rows"]
+            self.assertEqual(sorted({(r["season"], r["player"]) for r in history}),
+                             [(2024, "Another Albion"), (2024, "Test Albion"), (2026, "Current Albion")])
         self.loader.assert_called_once()
 
     def test_current_failure_and_missing_historical_data_have_error_status(self):

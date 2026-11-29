@@ -40,7 +40,8 @@ with a stale-data warning when one is available.
   xPTS, xG, xGA, non-penalty xG difference, deep completions and PPDA, all per match;
   an xG/xGA map of the league and each team's points minus expected points.
 - **Season comparison:** xG and xA totals, goals versus xG, points versus expected
-  points, per-match averages and CSV export.
+  points, per-match averages and CSV export. Below it, player trends: a players-by-seasons
+  heatmap for a chosen metric, one player's line across seasons and a CSV export.
 - **Players:** Brighton season participants, appearances, minutes, goals, assists,
   non-penalty measures, xGChain, xGBuildup, all supplied per-90 columns, filters,
   profiles and CSV export. Live data also includes position, shots, key passes and cards.
@@ -110,6 +111,7 @@ before this provider migration.
 | `GET /api/v1/seasons/{season}/standings` | All teams and advanced statistics |
 | `GET /api/v1/seasons/{season}/matches` | Fixtures when match-level data exists |
 | `GET /api/v1/brighton/comparison` | Local seasons plus the saved current snapshot |
+| `GET /api/v1/brighton/player-history` | Brighton-only player rows per saved season, for trends |
 | `GET /api/v1/brighton/squad` | Compatibility alias for current-season participants |
 
 Season routes accept `?refresh=true`. Responses retain the `data`, `fetched_at`,

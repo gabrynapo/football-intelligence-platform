@@ -58,3 +58,6 @@ class ApiDashboardSource:
 
     def comparison(self, refresh=False):
         return self._get("/api/v1/brighton/comparison", refresh)
+
+    def player_history(self, refresh=False):
+        return self._get("/api/v1/brighton/player-history", refresh)

@@ -10,7 +10,7 @@ from football_intelligence.analytics import match_rows, season_label
 from charts import finish, form_chart, goals_chart, points_chart, BLUE, TEAL, GOLD
 from metric_labels import TEAM_LABELS
 from league_view import render_league
-from squad_view import render_players
+from squad_view import render_player_trends, render_players
 
 
 def fmt(value, decimals=0):
@@ -193,7 +193,8 @@ def render_dashboard(source, season, dataset):
         else:
             frame = pd.DataFrame(table).rename(columns=TEAM_LABELS)
             styled = frame.style.apply(lambda row: ["background-color: #e3efff; color: #123456; font-weight: bold"
-                                                     if "Brighton" in str(row["Team"]) else ""] * len(row), axis=1)
+                                                     if "Brighton" in str(row["Team"]) else ""] * len(row),
+                                       axis=1).format(precision=2)
             st.dataframe(styled, hide_index=True, width="stretch", height=740)
             st.download_button("Download standings · CSV", frame.to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"premier-league-{season}-standings.csv", mime="text/csv")
@@ -202,5 +203,7 @@ def render_dashboard(source, season, dataset):
     with compare:
         st.subheader("Brighton through the seasons")
         render_comparison(source)
+        st.divider()
+        render_player_trends(source)
     with players_tab:
         render_players(data, season)

@@ -30,6 +30,8 @@ INTEGER_COLUMNS = {"number", "apps", "min", "goals", "NPG", "a", "matches", "win
                    "ga", "points", "deep", "deep_allowed", "shots", "key_passes", "yellow_cards", "red_cards", "player_id"}
 PER90 = {"xG90": ("xG",), "NPxG90": ("NPxG",), "xA90": ("xA",), "xG90xA90": ("xG", "xA"),
          "NPxG90xA90": ("NPxG", "xA"), "xGChain90": ("xGChain",), "xGBuildup90": ("xGBuildup",)}
+# Fields shared by historical CSV rows and live rows, used for player trends across seasons.
+TREND_FIELDS = ("player", "apps", "min", "goals", "NPG", "a", "xG", "NPxG", "xA", *PER90)
 
 
 def current_season(clock=time.time):
@@ -225,8 +227,8 @@ class UnderstatSource:
     def squad(self, refresh=False):
         return self.players(current_season(self.clock), refresh)
 
-    def comparison(self, refresh=False):
-        rows, notes = [], []
+    def _saved_seasons(self, notes):
+        """Yield (season, dataset) for local CSVs and the saved live snapshot, never calling Understat."""
         current = current_season(self.clock)
         for season in self.local_seasons() + [current]:
             if season == current:
@@ -244,13 +246,30 @@ class UnderstatSource:
             if not result.data:
                 notes.append(f"{season}/{season + 1}: {result.error}")
                 continue
+            if result.error:
+                notes.append(f"{season}/{season + 1}: {result.error}")
+            yield season, result
+
+    def comparison(self, refresh=False):
+        rows, notes = [], []
+        for season, result in self._saved_seasons(notes):
             data = result.data
             rows.append({"season": season, **(data["team"] or {}), "xA": data["totals"]["xA"],
                          "xA_complete": data["totals"]["xA_complete"],
                          "excluded_multi_club": data["totals"]["excluded_multi_club"],
                          "source": data["source"], "stale": result.stale})
-            if result.error:
-                notes.append(f"{season}/{season + 1}: {result.error}")
+        return Dataset({"rows": rows, "notes": notes}, None)
+
+    def player_history(self, refresh=False):
+        """Brighton-only player seasons, linked across seasons by player name."""
+        rows, notes = [], []
+        for season, result in self._saved_seasons(notes):
+            players = result.data["players"]
+            own = [p for p in players if not p["multi_club"]]
+            if len(own) < len(players):
+                notes.append(f"{season}/{season + 1}: {len(players) - len(own)} row(s) combining clubs excluded; "
+                             "their Brighton-only values are not available.")
+            rows.extend({"season": season, "stale": result.stale, **{f: p.get(f) for f in TREND_FIELDS}} for p in own)
         return Dataset({"rows": rows, "notes": notes}, None)
 
 

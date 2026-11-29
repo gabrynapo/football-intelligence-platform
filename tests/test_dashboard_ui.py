@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "app"))
 from football_intelligence.understat_data import UnderstatSource
 from football_intelligence.understat_live import normalize_live
 from understat_view import last_five_card
+from squad_view import position_label
 from understat_fixtures import NOW, live_payload, write_season
 from metric_labels import PLAYER_LABELS, TEAM_LABELS
 
@@ -57,11 +58,13 @@ class DashboardUITests(unittest.TestCase):
         app = self.app()
         app.sidebar.selectbox[0].select(2024).run()
         tables = [element.value for element in app.dataframe]
-        player_table = next(frame for frame in tables if "Player" in frame.columns)
-        self.assertTrue(set(PLAYER_LABELS[field] for field in ("xGChain90", "NPxG90xA90", "number", "team", "NPG")).issubset(player_table.columns))
+        player_table = next(frame for frame in tables if "Apps" in frame.columns)
+        self.assertTrue(set(PLAYER_LABELS[field] for field in ("xGChain90", "NPxG90xA90", "NPG")).issubset(player_table.columns))
+        self.assertFalse(set(PLAYER_LABELS[field] for field in ("number", "team", "player_id", "multi_club")) & set(player_table.columns))
         self.assertEqual(len(player_table), 3)
+        self.assertIn("Transfer Player (Arsenal, Brighton)", player_table["Player"].tolist())
         app.checkbox(key="player_transfers_2024").uncheck().run()
-        player_table = next(e.value for e in app.dataframe if "Player" in e.value.columns)
+        player_table = next(e.value for e in app.dataframe if "Apps" in e.value.columns)
         self.assertEqual(len(player_table), 2)
         app.text_input(key="player_search_2024").input("Another").run()
         self.assertFalse(app.exception)
@@ -114,6 +117,31 @@ class DashboardUITests(unittest.TestCase):
         self.assertAlmostEqual(ranks.loc[ranks["Metric"] == "Points per match", "Brighton"].item(), 62 / 38)
         self.assertTrue(any("Brighton against the league" in item.value for item in app.subheader))
         self.assertEqual(self.loader.call_count, 1)
+
+    def test_player_trends_link_seasons_and_leave_gaps_empty(self):
+        app = self.app()
+        self.assertFalse(app.exception)
+        trends = next(e.value for e in app.dataframe if "2023/24" in e.value.columns and "Player" in e.value.columns)
+        self.assertEqual(trends["Player"].tolist(), ["Another Albion", "Test Albion"])  # Equal minutes: by name.
+        self.assertEqual(list(trends.columns), ["Player", "2023/24", "2024/25", "2026/27"])
+        self.assertEqual(trends["2024/25"].tolist(), [0.43, 0.43])
+        self.assertTrue(trends["2026/27"].isna().all())  # Not at Brighton in the live season: empty, never zero.
+        app.number_input(key="trend_minutes").set_value(1000).run()
+        self.assertTrue(any("No player reaches" in item.value for item in app.info))
+        self.assertEqual(self.loader.call_count, 1)
+
+    def test_live_player_table_shows_readable_position_next_to_name(self):
+        app = self.app()
+        self.assertFalse(app.exception)
+        player_table = next(e.value for e in app.dataframe if "Apps" in e.value.columns)
+        self.assertEqual(list(player_table.columns[:2]), ["Player", "Position"])
+        self.assertEqual(player_table["Position"].tolist(), ["Forward"])
+
+    def test_position_codes_become_role_names(self):
+        for code, label in (("M S", "Midfielder"), ("F S", "Forward"), ("S", None),
+                            ("D M", "Defender / Midfielder"), ("GK", "Goalkeeper"), ("X", "X"), (None, None), ("", None)):
+            with self.subTest(code=code):
+                self.assertEqual(position_label(code), label)
 
     def test_last_five_card_uses_a_coloured_badge_for_each_result(self):
         markup = last_five_card([

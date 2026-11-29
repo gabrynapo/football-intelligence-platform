@@ -77,3 +77,8 @@ def season_summary(response: Response, season: int = PathParameter(ge=2000, le=2
 @app.get("/api/v1/brighton/comparison", response_model=DatasetResponse)
 def comparison(response: Response, refresh: bool = False, source: UnderstatSource = Depends(get_source)) -> dict:
     return deliver(source.comparison(refresh=refresh), response)
+
+
+@app.get("/api/v1/brighton/player-history", response_model=DatasetResponse)
+def player_history(response: Response, refresh: bool = False, source: UnderstatSource = Depends(get_source)) -> dict:
+    return deliver(source.player_history(refresh=refresh), response)
