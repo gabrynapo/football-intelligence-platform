@@ -41,7 +41,8 @@ class DashboardUITests(unittest.TestCase):
     def test_current_season_and_historical_totals_without_match_details(self):
         app = self.app()
         self.assertFalse(app.exception)
-        self.assertEqual([tab.label for tab in app.tabs], ["Overview", "Matches", "Standings", "Season comparison", "Players"])
+        self.assertEqual([tab.label for tab in app.tabs],
+                         ["Overview", "Matches", "Standings", "League context", "Season comparison", "Players"])
         self.assertEqual(app.metric[0].value, "3")
         self.assertTrue(any(m.label == "xA" and m.value == "0.75" for m in app.metric))
         app.sidebar.selectbox[0].select(2024).run()
@@ -101,6 +102,18 @@ class DashboardUITests(unittest.TestCase):
         self.assertFalse(app.exception)
         remote.assert_called_once_with("http://127.0.0.1:8000")
         self.assertEqual(app.metric[0].value, "3")
+
+    def test_league_context_ranks_brighton_against_every_team(self):
+        app = self.app()
+        app.sidebar.selectbox[0].select(2024).run()
+        self.assertFalse(app.exception)
+        ranks = next(e.value for e in app.dataframe if "Percentile" in e.value.columns)
+        self.assertEqual(len(ranks), 8)
+        # The synthetic Arsenal row equals Brighton's, so every metric is a shared first place.
+        self.assertEqual(set(ranks["Rank"]), {"1st of 2"})
+        self.assertAlmostEqual(ranks.loc[ranks["Metric"] == "Points per match", "Brighton"].item(), 62 / 38)
+        self.assertTrue(any("Brighton against the league" in item.value for item in app.subheader))
+        self.assertEqual(self.loader.call_count, 1)
 
     def test_last_five_card_uses_a_coloured_badge_for_each_result(self):
         markup = last_five_card([

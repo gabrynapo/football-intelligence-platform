@@ -36,6 +36,9 @@ with a stale-data warning when one is available.
   also power cumulative points, form and cumulative xG/xGA charts.
 - **Standings:** every team and every advanced field in the supplied standings CSVs,
   with Brighton highlighted.
+- **League context:** Brighton's rank and percentile against every team on points,
+  xPTS, xG, xGA, non-penalty xG difference, deep completions and PPDA, all per match;
+  an xG/xGA map of the league and each team's points minus expected points.
 - **Season comparison:** xG and xA totals, goals versus xG, points versus expected
   points, per-match averages and CSV export.
 - **Players:** Brighton season participants, appearances, minutes, goals, assists,

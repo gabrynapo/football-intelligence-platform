@@ -19,6 +19,13 @@ highlighted. The Players tab retains every Brighton player field from
 `pl-players_YYYY-YYYY.csv`, including non-penalty values, xGChain, xGBuildup and
 per-90 values.
 
+The league-context view ranks Brighton against every team in the selected season's
+standings. Totals are divided by matches played, so a live season with unequal
+fixtures stays comparable; PPDA is already a ratio and is ranked as supplied. Lower
+values rank higher for xGA, deep completions allowed and PPDA. Equal values share a
+rank, and a metric missing for Brighton is listed as not ranked instead of being
+treated as zero. It works for historical CSV seasons and the live snapshot alike.
+
 The season-comparison view charts team xG and player xA, goals versus xG, and
 points versus xPTS. Team xG is taken from the standing export; it is never
 replaced by a sum of player xG.

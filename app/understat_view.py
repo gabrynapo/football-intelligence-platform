@@ -9,6 +9,7 @@ import streamlit as st
 from football_intelligence.analytics import match_rows, season_label
 from charts import finish, form_chart, goals_chart, points_chart, BLUE, TEAL, GOLD
 from metric_labels import TEAM_LABELS
+from league_view import render_league
 from squad_view import render_players
 
 
@@ -110,7 +111,8 @@ def render_dashboard(source, season, dataset):
         except (ValueError, KeyError, TypeError):
             st.warning("Inconsistent match data: match charts are unavailable.")
     completed = [row for row in rows if row["played"]]
-    overview, matches_tab, standings_tab, compare, players_tab = st.tabs(["Overview", "Matches", "Standings", "Season comparison", "Players"])
+    overview, matches_tab, standings_tab, league_tab, compare, players_tab = st.tabs(
+        ["Overview", "Matches", "Standings", "League context", "Season comparison", "Players"])
     with overview:
         st.subheader("The season at a glance")
         st.caption(f"{fmt(played)} matches played · {fmt(team.get('wins'))} wins · {fmt(team.get('draws'))} draws · {fmt(team.get('loses'))} defeats")
@@ -195,6 +197,8 @@ def render_dashboard(source, season, dataset):
             st.dataframe(styled, hide_index=True, width="stretch", height=740)
             st.download_button("Download standings · CSV", frame.to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"premier-league-{season}-standings.csv", mime="text/csv")
+    with league_tab:
+        render_league(data, season)
     with compare:
         st.subheader("Brighton through the seasons")
         render_comparison(source)

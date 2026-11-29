@@ -62,3 +62,41 @@ def summary(rows):
             "losses": sum(row["result"] == "L" for row in played),
             "gf": sum(row["gf"] for row in played), "ga": sum(row["ga"] for row in played),
             "clean_sheets": sum(row["ga"] == 0 for row in played)}
+
+
+# (standings field, label, divide by matches played, higher value ranks better)
+LEAGUE_METRICS = (
+    ("points", "Points per match", True, True),
+    ("xPTS", "Expected points per match", True, True),
+    ("xG", "xG per match", True, True),
+    ("xGA", "xGA per match", True, False),
+    ("NPxGD", "Non-penalty xG difference per match", True, True),
+    ("deep", "Deep completions per match", True, True),
+    ("deep_allowed", "Deep completions allowed per match", True, False),
+    ("ppda", "PPDA (lower = more intense pressing)", False, False),
+)
+
+
+def per_match(row, field, divide=True):
+    """A standings value, per match when requested; missing data and zero matches stay None."""
+    value = (row or {}).get(field)
+    if value is None or not divide:
+        return value
+    return value / row["matches"] if row.get("matches") else None
+
+
+def league_ranks(standings, team_name):
+    """Rank one team against every team with a value. Ties share the better rank and beat no one."""
+    target = next((row for row in standings if row.get("team") == team_name), None)
+    ranks = []
+    for field, label, divide, higher_is_better in LEAGUE_METRICS:
+        values = [v for v in (per_match(row, field, divide) for row in standings) if v is not None]
+        own = per_match(target, field, divide)
+        entry = {"field": field, "metric": label, "value": own, "teams": len(values), "rank": None,
+                 "percentile": None, "league_average": sum(values) / len(values) if values else None}
+        if own is not None and len(values) > 1:
+            better = sum(v > own if higher_is_better else v < own for v in values)
+            worse = sum(v < own if higher_is_better else v > own for v in values)
+            entry.update(rank=better + 1, percentile=100 * worse / (len(values) - 1))
+        ranks.append(entry)
+    return ranks
