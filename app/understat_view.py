@@ -1,12 +1,13 @@
 """Season overview, fixtures and comparisons using the same Understat dataset."""
 
 from html import escape
+from itertools import accumulate
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from football_intelligence.analytics import match_rows, season_label
+from football_intelligence.analytics import match_rows, season_label, summary
 from charts import finish, form_chart, goals_chart, points_chart, BLUE, TEAL, GOLD
 from metric_labels import TEAM_LABELS
 from league_view import render_league
@@ -15,6 +16,12 @@ from squad_view import render_player_trends, render_players
 
 def fmt(value, decimals=0):
     return "—" if value is None or pd.isna(value) else f"{value:,.{decimals}f}"
+
+
+def two_decimals(frame):
+    """Show decimal columns with two digits; integer columns (points, matches) stay whole numbers."""
+    return {c: st.column_config.NumberColumn(format="%.2f") for c in frame.columns
+            if pd.api.types.is_float_dtype(frame[c])}
 
 
 def paired_chart(categories, actual, expected, names=("Actual", "Expected")):
@@ -33,13 +40,22 @@ def last_five_card(matches):
         f'aria-label="{labels.get(match["result"], "Result")}">{escape(match["result"])}</span>'
         for match in matches[-5:]
     )
-    return (
-        '<div class="form-card">'
-        '<div class="label">Last 5</div>'
-        f'<div class="form-sequence">{badges}</div>'
-        '<div class="sub">Oldest to latest</div>'
-        '</div>'
-    )
+    return stat_card("Last 5", f'<div class="form-sequence">{badges}</div>', "Oldest to latest")
+
+
+def stat_card(label, body, sub):
+    """One card layout (label, fixed-height body, detail line) so cards in a row share their size."""
+    return (f'<div class="stat-card"><div class="label">{escape(label)}</div>{body}'
+            f'<div class="sub" title="{escape(sub)}">{escape(sub)}</div></div>')
+
+
+def value_line(text):
+    # Long club names are cut with an ellipsis; the full text stays in the tooltip.
+    return f'<div class="value" title="{escape(text)}">{escape(text)}</div>'
+
+
+def match_day(row):
+    return row["date"].strftime("%a %d/%m/%Y") if row["date"] else "Date to be confirmed"
 
 
 def render_comparison(source):
@@ -78,7 +94,7 @@ def render_comparison(source):
     if "Played" in comparison:
         comparison["xG / match"] = comparison["xG"] / comparison["Played"].replace(0, float("nan"))
         comparison["xA / match"] = comparison["xA"] / comparison["Played"].replace(0, float("nan"))
-    st.dataframe(comparison, hide_index=True, width="stretch")
+    st.dataframe(comparison, hide_index=True, width="stretch", column_config=two_decimals(comparison))
     st.download_button("Download season comparison · CSV", comparison.to_csv(index=False).encode("utf-8-sig"),
                        file_name="brighton-season-comparison.csv", mime="text/csv")
 
@@ -129,39 +145,31 @@ def render_dashboard(source, season, dataset):
             last = completed[-1]
             upcoming = [r for r in rows if not r["played"] and r["status"] == "SCHEDULED"]
             a, b, c = st.columns(3)
-            a.metric("Latest result", f"{last['gf']}–{last['ga']}", help=last["opponent"])
+            a.markdown(stat_card("Latest result", value_line(f"{last['gf']}–{last['ga']}"),
+                                 f"vs {last['opponent']} · {last['venue']} · {match_day(last)}"), unsafe_allow_html=True)
             b.markdown(last_five_card(completed), unsafe_allow_html=True)
-            c.metric("Next opponent", upcoming[0]["opponent"] if upcoming else "—")
+            nxt = upcoming[0] if upcoming else None
+            c.markdown(stat_card("Next opponent", value_line(nxt["opponent"] if nxt else "—"),
+                                 f"{match_day(nxt)} · {nxt['venue']}" if nxt else "No fixture scheduled"),
+                       unsafe_allow_html=True)
             left, right = st.columns(2)
             left.plotly_chart(points_chart({season_label(season): rows}), width="stretch", key="points")
             right.plotly_chart(goals_chart(rows), width="stretch", key="goals")
             left.plotly_chart(form_chart(rows), width="stretch", key="form")
-            match_lookup = {m["id"]: m for m in data["matches"]}
-            xg, xga, points = [], [], []
-            total_for = total_against = 0.0
-            complete_expected = True
-            for row in completed:
-                expected = match_lookup[row["id"]].get("expected_goals", {})
-                home = row["venue"] == "Home"
-                own, against = expected.get("home" if home else "away"), expected.get("away" if home else "home")
-                if own is None or against is None:
-                    complete_expected = False
-                    break
-                total_for += own
-                total_against += against
-                xg.append(total_for)
-                xga.append(total_against)
-                points.append(row["game"])
-            if complete_expected:
+            if all(r["xg"] is not None and r["xga"] is not None for r in completed):
+                games = [r["game"] for r in completed]
                 fig = go.Figure()
-                fig.add_scatter(x=points, y=xg, name="Cumulative xG", mode="lines+markers", line_color=BLUE)
-                fig.add_scatter(x=points, y=xga, name="Cumulative xGA", mode="lines+markers", line_color=GOLD)
+                fig.add_scatter(x=games, y=list(accumulate(r["xg"] for r in completed)), name="Cumulative xG",
+                                mode="lines+markers", line_color=BLUE)
+                fig.add_scatter(x=games, y=list(accumulate(r["xga"] for r in completed)), name="Cumulative xGA",
+                                mode="lines+markers", line_color=GOLD)
                 right.plotly_chart(finish(fig, 300, "Expected goals"), width="stretch", key="match_xg")
         elif not data.get("match_details_available"):
             st.info("The historical CSVs contain season totals, not individual matches. Match-by-match charts are available for the live season when Understat returns results.")
         st.subheader("All team statistics")
         if team:
-            st.dataframe(pd.DataFrame([team]).rename(columns=TEAM_LABELS), hide_index=True, width="stretch")
+            team_table = pd.DataFrame([team]).rename(columns=TEAM_LABELS)
+            st.dataframe(team_table, hide_index=True, width="stretch", column_config=two_decimals(team_table))
         with st.expander("Advanced team metrics"):
             st.markdown("**NPxG / NPxGA:** expected goals for/against excluding penalties. **NPxGD:** their difference. "
                         "**PPDA:** opposition passes per defensive action; lower values indicate more intense pressing. "
@@ -172,6 +180,19 @@ def render_dashboard(source, season, dataset):
         if not rows:
             st.info("No match-level data is available for this season. Its season totals and player statistics remain available in the other tabs.")
         else:
+            st.markdown("**Home and away**")
+            split = []
+            for side in ("Home", "Away"):
+                s = summary([r for r in rows if r["venue"] == side])
+                per_match = (lambda v: v / s["played"] if v is not None and s["played"] else None)
+                split.append({"Venue": side, "Played": s["played"], "W": s["wins"], "D": s["draws"], "L": s["losses"],
+                              "Points": s["points"], "Points / match": s["ppg"], "GF": s["gf"], "GA": s["ga"],
+                              "xG / match": per_match(s["xg"]), "xGA / match": per_match(s["xga"]),
+                              "Clean sheets": s["clean_sheets"]})
+            st.dataframe(pd.DataFrame(split), hide_index=True, width="stretch",
+                         column_config={c: st.column_config.NumberColumn(format="%.2f")
+                                        for c in ("Points / match", "xG / match", "xGA / match")})
+            st.caption("Finished matches only. xG and xGA are from Brighton's perspective.")
             a, b = st.columns(2)
             venue = a.selectbox("Venue", ["All", "Home", "Away"])
             phase = b.selectbox("Matches", ["All", "Finished", "Upcoming"])
@@ -180,9 +201,11 @@ def render_dashboard(source, season, dataset):
             frame = pd.DataFrame([{"Date": r["date"].strftime("%d/%m/%Y") if r["date"] else None,
                                    "Opponent": r["opponent"], "Venue": r["venue"],
                                    "BHA score": f"{r['gf']}–{r['ga']}" if r["played"] else None,
+                                   "xG": r["xg"], "xGA": r["xga"],
                                    "Result": r["result"], "Points": r["points"],
                                    "Status": "Finished" if r["played"] else "Scheduled"} for r in filtered])
-            st.dataframe(frame, hide_index=True, width="stretch")
+            st.dataframe(frame, hide_index=True, width="stretch",
+                         column_config={c: st.column_config.NumberColumn(format="%.2f") for c in ("xG", "xGA")})
             st.download_button("Download filtered matches · CSV", frame.to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"brighton-{season}-matches.csv", mime="text/csv")
     with standings_tab:

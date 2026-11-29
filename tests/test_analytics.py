@@ -1,10 +1,42 @@
-"""League ranking rules: per-match values, direction, ties and missing data."""
+"""Match and league analytics: per-match values, direction, ties and missing data."""
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from football_intelligence.analytics import league_ranks, per_match
+from football_intelligence.analytics import league_ranks, match_rows, per_match, summary
+
+NOW = datetime(2026, 10, 13, tzinfo=timezone.utc)
+
+
+def fixture(match_id, day, home, away, score, xg, finished=True):
+    return {"id": match_id, "utcDate": f"2026-{day}T00:00:00+00:00", "status": "FINISHED" if finished else "SCHEDULED",
+            "homeTeam": {"id": home, "name": home}, "awayTeam": {"id": away, "name": away},
+            "score": {"fullTime": {"home": score[0], "away": score[1]}},
+            "expected_goals": {"home": xg[0], "away": xg[1]}}
+
+
+class MatchRowTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = match_rows({"matches": [
+            fixture("m1", "08-16", "BHA", "ARS", (2, 0), (1.7, 0.5)),
+            fixture("m2", "08-23", "CHE", "BHA", (1, 1), (2.1, 0.9)),       # Away: xG must be swapped.
+            fixture("m3", "08-30", "BHA", "LIV", (0, 0), (None, None)),     # Finished, xG not supplied.
+            fixture("m4", "11-30", "BHA", "MCI", (None, None), (None, None), finished=False),
+        ]}, "BHA", now=NOW)
+
+    def test_expected_goals_follow_brighton_side(self):
+        self.assertEqual([(r["xg"], r["xga"]) for r in self.rows],
+                         [(1.7, 0.5), (0.9, 2.1), (None, None), (None, None)])
+
+    def test_summary_by_venue_never_sums_partial_expected_goals(self):
+        home = summary([r for r in self.rows if r["venue"] == "Home"])
+        away = summary([r for r in self.rows if r["venue"] == "Away"])
+        self.assertEqual((home["played"], home["points"], home["clean_sheets"]), (2, 4, 2))
+        self.assertIsNone(home["xg"])  # One home match lacks xG: the total is unknown, not 1.7.
+        self.assertEqual((away["played"], away["points"], away["xg"], away["xga"]), (1, 1, 0.9, 2.1))
+        self.assertIsNone(summary([])["xg"])
 
 
 def team(name, matches, points, xG, xGA, ppda):

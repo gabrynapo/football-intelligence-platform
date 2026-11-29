@@ -8,13 +8,15 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "app"))
 
 from football_intelligence.understat_data import UnderstatSource
 from football_intelligence.understat_live import normalize_live
-from understat_view import last_five_card
+from understat_view import last_five_card, stat_card, value_line
 from squad_view import position_label
 from understat_fixtures import NOW, live_payload, write_season
 from metric_labels import PLAYER_LABELS, TEAM_LABELS
@@ -130,6 +132,17 @@ class DashboardUITests(unittest.TestCase):
         self.assertTrue(any("No player reaches" in item.value for item in app.info))
         self.assertEqual(self.loader.call_count, 1)
 
+    def test_matches_tab_shows_match_xg_and_home_away_split(self):
+        app = self.app()
+        self.assertFalse(app.exception)
+        fixtures = next(e.value for e in app.dataframe if "BHA score" in e.value.columns)
+        self.assertEqual(fixtures[["xG", "xGA"]].values.tolist(), [[1.7, 0.5]])
+        split = next(e.value for e in app.dataframe if "xG / match" in e.value.columns and "Venue" in e.value.columns)
+        self.assertEqual(split["Venue"].tolist(), ["Home", "Away"])
+        self.assertEqual(split["Played"].tolist(), [1, 0])
+        self.assertEqual(split.loc[0, "xG / match"], 1.7)
+        self.assertTrue(pd.isna(split.loc[1, "xG / match"]))  # No away match yet: unknown, not zero.
+
     def test_live_player_table_shows_readable_position_next_to_name(self):
         app = self.app()
         self.assertFalse(app.exception)
@@ -142,6 +155,15 @@ class DashboardUITests(unittest.TestCase):
                             ("D M", "Defender / Midfielder"), ("GK", "Goalkeeper"), ("X", "X"), (None, None), ("", None)):
             with self.subTest(code=code):
                 self.assertEqual(position_label(code), label)
+
+    def test_overview_cards_share_one_layout_with_details_inside(self):
+        app = self.app()
+        self.assertFalse(app.exception)
+        cards = [m.value for m in app.markdown if 'class="stat-card"' in m.value]
+        self.assertEqual(len(cards), 3)
+        self.assertIn("vs Arsenal · Home · Sun 23/08/2026", cards[0])
+        self.assertIn("No fixture scheduled", cards[2])
+        self.assertIn("&lt;b&gt;", stat_card("Next opponent", value_line("<b>"), "x"))  # Names are escaped.
 
     def test_last_five_card_uses_a_coloured_badge_for_each_result(self):
         markup = last_five_card([

@@ -32,10 +32,14 @@ def match_rows(payload, team_id, now=None):
         played = (match.get("status") == "FINISHED" and date is not None and date <= now
                   and all(type(g) is int and g >= 0 for g in (goals_for, goals_against)))
         result = ("W" if goals_for > goals_against else "D" if goals_for == goals_against else "L") if played else None
+        expected = match.get("expected_goals") or {}
+        xg_for, xg_against = ((expected.get("home"), expected.get("away")) if home_game
+                              else (expected.get("away"), expected.get("home")))
         rows.append({"id": match_id, "date": date, "matchday": match.get("matchday"),
                      "opponent": (away if home_game else home).get("shortName") or (away if home_game else home).get("name", "To be confirmed"),
                      "venue": "Home" if home_game else "Away", "status": match.get("status"),
                      "gf": goals_for if played else None, "ga": goals_against if played else None,
+                     "xg": xg_for if played else None, "xga": xg_against if played else None,
                      "played": played, "result": result, "points": {"W": 3, "D": 1, "L": 0}.get(result)})
     rows.sort(key=lambda row: (row["date"] or datetime.max.replace(tzinfo=timezone.utc), row["id"]))
     cumulative = gf = ga = games = 0
@@ -56,12 +60,18 @@ def summary(rows):
     played = [row for row in rows if row["played"]]
     total = len(played)
     points = sum(row["points"] for row in played)
+
+    def expected(field):  # One missing match value makes the total unknown, never a partial sum.
+        values = [row.get(field) for row in played]
+        return sum(values) if values and None not in values else None
+
     return {"played": total, "points": points, "ppg": points / total if total else None,
             "wins": sum(row["result"] == "W" for row in played),
             "draws": sum(row["result"] == "D" for row in played),
             "losses": sum(row["result"] == "L" for row in played),
             "gf": sum(row["gf"] for row in played), "ga": sum(row["ga"] for row in played),
-            "clean_sheets": sum(row["ga"] == 0 for row in played)}
+            "clean_sheets": sum(row["ga"] == 0 for row in played),
+            "xg": expected("xg"), "xga": expected("xga")}
 
 
 # (standings field, label, divide by matches played, higher value ranks better)

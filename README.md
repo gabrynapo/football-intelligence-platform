@@ -32,8 +32,9 @@ with a stale-data warning when one is available.
 
 - **Overview:** points, position, goals, xG, xGA, xPTS, xA and all team metrics,
   including non-penalty xG, PPDA and deep completions.
-- **Matches:** current-season fixtures, results and filters. Completed live matches
-  also power cumulative points, form and cumulative xG/xGA charts.
+- **Matches:** current-season fixtures, results, per-match xG/xGA, a home/away summary
+  and filters. Completed live matches also power cumulative points, form and cumulative
+  xG/xGA charts; the overview shows the next opponent with date and venue.
 - **Standings:** every team and every advanced field in the supplied standings CSVs,
   with Brighton highlighted.
 - **League context:** Brighton's rank and percentile against every team on points,

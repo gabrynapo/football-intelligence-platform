@@ -23,6 +23,11 @@ to the name as role names: Understat codes `GK`, `D`, `M` and `F` become goalkee
 defender, midfielder and forward. The bench code `S` is not shown; a player with
 only `S` has no recorded role and the cell stays blank.
 
+Live fixtures carry Understat's match xG, shown from Brighton's side (xG for, xGA
+against) in the fixture table. The home/away summary covers finished matches only;
+its xG per match stays blank when any match on that side lacks xG, rather than
+averaging a partial total. The next-opponent card shows the day and venue.
+
 The league-context view ranks Brighton against every team in the selected season's
 standings. Totals are divided by matches played, so a live season with unequal
 fixtures stays comparable; PPDA is already a ratio and is ranked as supplied. Lower

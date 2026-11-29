@@ -36,16 +36,13 @@ h1,h2,h3 {letter-spacing:-.035em;}
 .hero p {color:#c6d9ed;margin:0;font-size:16px;}
 .eyebrow {font-size:11px;letter-spacing:2px;font-weight:700;color:#9dc8f6;}
 .pill {display:inline-block;background:#ffffff18;border:1px solid #ffffff26;border-radius:30px;padding:5px 12px;margin-top:18px;font-size:12px;}
-.match-card {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:20px;min-height:138px;}
-.match-card .label {font-size:10px;text-transform:uppercase;letter-spacing:1.4px;color:#6c7e97;font-weight:700;margin-bottom:12px;}
-.match-card .value {font-size:19px;font-weight:750;color:#142f50;line-height:1.35;}
-.match-card .sub {font-size:12px;color:#6c7e97;margin-top:8px;}
-.form-card {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:18px 20px;min-height:92px;box-sizing:border-box;}
-.form-card .label {font-size:14px;color:#6c7e97;font-weight:600;margin-bottom:10px;}
-.form-sequence {display:flex;gap:8px;align-items:center;min-height:34px;}
+.stat-card {background:white;border:1px solid #e6ecf5;border-radius:14px;padding:18px 20px;height:134px;box-sizing:border-box;overflow:hidden;}
+.stat-card .label {font-size:14px;color:#6c7e97;font-weight:600;margin-bottom:10px;}
+.stat-card .value {font-size:34px;font-weight:750;color:#123456;line-height:40px;height:40px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stat-card .sub {font-size:12px;color:#6c7e97;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.form-sequence {display:flex;gap:8px;align-items:center;height:40px;}
 .form-badge {display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;font-size:14px;font-weight:800;}
 .form-badge-W {background:#dff4ec;color:#197355}.form-badge-D {background:#fff1d6;color:#986c1d}.form-badge-L {background:#fde6e4;color:#b14641}
-.form-card .sub {font-size:12px;color:#6c7e97;margin-top:8px;}
 div[data-testid="stTabs"] {margin-top:24px;}
 button[data-baseweb="tab"] {font-size:15px;}
 @media(max-width:700px){.hero{padding:24px}.hero h1{font-size:29px}.block-container{padding-top:1rem}}
