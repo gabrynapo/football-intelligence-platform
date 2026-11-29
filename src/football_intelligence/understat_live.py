@@ -7,7 +7,10 @@ import time
 import pandas as pd
 import requests
 
-from .understat_data import PLAYER_COLUMNS, TEAM_COLUMNS, PER90, is_brighton, normalize_frame, number
+from .understat_data import PLAYER_COLUMNS, TEAM_COLUMNS, PER90, UnderstatMaintenance, is_brighton, normalize_frame, number
+
+# Text of the page Understat serves on every URL, data endpoints included, during maintenance.
+MAINTENANCE_MARKER = b"we will come back soon"
 
 
 class BoundedSession(requests.Session):
@@ -27,6 +30,9 @@ class BoundedSession(requests.Session):
         kwargs.setdefault("timeout", 10)
         response = super().get(url, **kwargs)
         response.raise_for_status()
+        body = response.content.lstrip()
+        if not body.startswith((b"{", b"[")) and MAINTENANCE_MARKER in body.lower():
+            raise UnderstatMaintenance("Understat served its maintenance page.")
         return response
 
 

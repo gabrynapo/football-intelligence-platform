@@ -15,7 +15,6 @@ class DatasetResponse(BaseModel):
     error: str | None
     stale: bool
     error_code: str | None
-    http_status: int | None
 
 
 app = FastAPI(
@@ -31,11 +30,7 @@ def get_source() -> UnderstatSource:
 
 def deliver(dataset: Dataset, response: Response) -> dict:
     if dataset.error and dataset.data is None:
-        response.status_code = {
-            "access_denied": 403,
-            "rate_limited": 429,
-            "api_error": 502,
-        }.get(dataset.error_code, 503)
+        response.status_code = 503
     return asdict(dataset)
 
 

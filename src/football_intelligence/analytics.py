@@ -62,8 +62,3 @@ def summary(rows):
             "losses": sum(row["result"] == "L" for row in played),
             "gf": sum(row["gf"] for row in played), "ga": sum(row["ga"] for row in played),
             "clean_sheets": sum(row["ga"] == 0 for row in played)}
-
-
-def total_table(payload):
-    return [row for group in (payload or {}).get("standings", [])
-            if group.get("type") == "TOTAL" for row in group.get("table", [])]

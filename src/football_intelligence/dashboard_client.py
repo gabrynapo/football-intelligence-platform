@@ -32,7 +32,7 @@ class ApiDashboardSource:
             if not isinstance(payload, dict):
                 raise ValueError("Invalid backend response")
             return Dataset(**{key: payload[key] for key in
-                             ("data", "fetched_at", "error", "stale", "error_code", "http_status")})
+                             ("data", "fetched_at", "error", "stale", "error_code")})
         except (URLError, TimeoutError, ConnectionError, OSError):
             return Dataset(None, None, "Unable to reach the FastAPI backend. Check that it is running.", error_code="connection_error")
         except (ValueError, TypeError, KeyError):

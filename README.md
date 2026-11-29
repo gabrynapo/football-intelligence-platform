@@ -110,7 +110,7 @@ before this provider migration.
 | `GET /api/v1/brighton/squad` | Compatibility alias for current-season participants |
 
 Season routes accept `?refresh=true`. Responses retain the `data`, `fetched_at`,
-`error`, `stale`, `error_code`, `http_status` envelope. The Understat payloads
+`error`, `stale`, `error_code` envelope. The Understat payloads
 replace the former provider-specific shapes. Keep this unauthenticated local
 backend bound to `127.0.0.1`.
 

@@ -81,11 +81,11 @@ with st.sidebar:
     st.markdown("**One club, every perspective.**")
     st.caption("Results, expected goals and the players behind the numbers.")
     st.divider()
-    st.caption("Data: Understat ? via soccerdata and local exports.\n\nNo API token required.")
+    st.caption("Data: Understat · via soccerdata and local exports.\n\nNo API token required.")
 
 st.markdown(f'<div class="hero"><div class="eyebrow">PREMIER LEAGUE / SEASON CENTRE</div><h1>Brighton, beyond the score.</h1><p>Results, expected goals and numbers behind the Albion season.</p><span class="pill">SEASON {season_label(season)}</span> <span class="pill">BRIGHTON & HOVE ALBION</span></div>', unsafe_allow_html=True)
-with st.spinner("Loading season data?"):
+with st.spinner("Loading season data…"):
     dataset = source.season(season, refresh=refresh)
 render_dashboard(source, season, dataset)
 st.divider()
-st.caption("Football Intelligence Platform ? Understat ? Descriptive analysis; no predictions generated.")
+st.caption("Football Intelligence Platform · Understat · Descriptive analysis; no predictions generated.")

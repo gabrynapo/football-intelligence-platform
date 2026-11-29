@@ -3,17 +3,21 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import json
 import logging
+import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from football_intelligence.understat_data import UnderstatSource, current_season, normalize_frame, player_totals, read_export
-from football_intelligence.understat_live import normalize_live, load
+from football_intelligence.storage import LockUnavailable, STALE_LOCK_SECONDS, exclusive_run
+from football_intelligence.understat_data import (UnderstatMaintenance, UnderstatSource, current_season,
+                                                  normalize_frame, player_totals, read_export)
+from football_intelligence.understat_live import BoundedSession, normalize_live, load
 from understat_fixtures import NOW, live_payload, player_row, write_season
 
 
@@ -132,6 +136,39 @@ class UnderstatTests(unittest.TestCase):
         self.assertEqual(result["season"], 2026)
         self.assertEqual(get.call_count, 2)
         self.assertEqual(get.call_args_list[-1].args[0], "https://understat.com/getLeagueData/EPL/2026")
+
+    def test_maintenance_page_is_recognised_before_json_parsing(self):
+        page = Mock(content=b"<!DOCTYPE html><html><body><h1>We will come back soon</h1></body></html>")
+        data = Mock(content=b'{"note": "we will come back soon"}')
+        with patch("requests.Session.get", side_effect=[page, data]):
+            session = BoundedSession()
+            with self.assertRaises(UnderstatMaintenance):
+                session.get("https://understat.com/getLeagueData/EPL/2026")
+            self.assertIs(session.get("https://understat.com/getLeagueData/EPL/2026"), data)
+
+    def test_maintenance_failure_has_specific_message_and_is_logged(self):
+        original = self.source.season(2026)
+        self.now[0] += 3601
+        self.loader.side_effect = UnderstatMaintenance("Understat served its maintenance page.")
+        with self.assertLogs("football_intelligence.understat_data", "WARNING") as logs:
+            result = self.source.season(2026)
+        self.assertEqual(result.error_code, "understat_maintenance")
+        self.assertIn("maintenance", result.error)
+        self.assertTrue(result.stale)
+        self.assertEqual(result.fetched_at, original.fetched_at)
+        self.assertIn("UnderstatMaintenance", logs.output[0])
+
+    def test_abandoned_refresh_lock_is_replaced_but_a_recent_one_blocks(self):
+        lock = self.root / "state" / "refresh.lock"
+        lock.parent.mkdir()
+        lock.write_text("12345", encoding="utf-8")
+        with self.assertRaises(LockUnavailable), exclusive_run(lock.parent):
+            pass
+        old = time.time() - STALE_LOCK_SECONDS - 1
+        os.utime(lock, (old, old))
+        with exclusive_run(lock.parent):
+            self.assertEqual(lock.read_text(encoding="utf-8"), str(os.getpid()))
+        self.assertFalse(lock.exists())
 
 
 if __name__ == "__main__":

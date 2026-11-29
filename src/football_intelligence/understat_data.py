@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import json
+import logging
 import math
 from pathlib import Path
 import re
@@ -11,6 +12,13 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .storage import Dataset, LockUnavailable, ROOT, exclusive_run, read_json, write_json
+
+logger = logging.getLogger(__name__)
+
+
+class UnderstatMaintenance(RuntimeError):
+    """Understat served its maintenance page instead of season data."""
+
 
 PLAYER_COLUMNS = ["number", "player", "team", "apps", "min", "goals", "NPG", "a", "xG", "NPxG", "xA",
                   "xGChain", "xGBuildup", "xG90", "NPxG90", "xA90", "xG90xA90", "NPxG90xA90",
@@ -156,11 +164,20 @@ class UnderstatSource:
                     result = Dataset(data, datetime.fromtimestamp(self.clock(), timezone.utc).isoformat())
                     ttl = 3600
                 except Exception as error:
-                    # Scraper exception messages can contain HTML and local paths; do not expose them.
-                    message = ("soccerdata is not installed. Install requirements.txt." if isinstance(error, ImportError)
-                               else "Understat could not load the current season. Historical CSV data remains available.")
+                    # Scraper exception messages can contain HTML and local paths: keep them in the
+                    # local log only, truncated, and show the user a fixed message.
+                    logger.warning("Understat live load failed for season %s: %s: %.300s",
+                                   season, type(error).__name__, error)
+                    code = "understat_unavailable"
+                    if isinstance(error, ImportError):
+                        message = "soccerdata is not installed. Install requirements.txt."
+                    elif isinstance(error, UnderstatMaintenance):
+                        message = "Understat is down for maintenance. Historical CSV data remains available."
+                        code = "understat_maintenance"
+                    else:
+                        message = "Understat could not load the current season. Historical CSV data remains available."
                     result = Dataset(cached.get("data"), cached.get("fetched_at"), message,
-                                     bool(cached.get("data")), "understat_unavailable")
+                                     bool(cached.get("data")), code)
                     ttl = 300
                 write_json(path, {"data": result.data, "fetched_at": result.fetched_at,
                                   "error": result.error, "error_code": result.error_code,
