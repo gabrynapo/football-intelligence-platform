@@ -22,11 +22,26 @@ cronologia squadra e statistiche giocatori. [Dettagli](player-data.md).
 I CSV storici sono aggregati finali: le statistiche per partita e gli snapshot
 point-in-time restano un'estensione futura.
 
+Aggiornamento fonte, **2 dicembre 2026**: Understat è in manutenzione, quindi la
+stagione corrente arriva dai CSV pubblici di [xGTables](https://www.xgtables.io/sources/)
+(dati Sportmonks: classifica con xG/xGA/xPTS, calendario con orari e xG per partita,
+giocatori divisi per club). `soccerdata` non è più una dipendenza. Mancano xA, valori
+non-penalty, xGChain, xGBuildup, PPDA, deep completion e ruoli: restano vuoti e la UI
+li indica come non disponibili. Il modello xG cambia dal 2026/27 (Sportmonks invece di
+Understat) e la UI lo segnala. Lo storico Understat 2017/18–2025/26 (partite con xG,
+giocatori e classifica completa) si scarica dall'archivio xGTables con
+`scripts/fetch_history.py` in `data/history/understat/`, quindi i CSV manuali non sono
+più necessari; se presenti hanno la precedenza. Lo stesso archivio fornisce le pagine
+partita storiche (formazioni, eventi, statistiche, tiri con xG e coordinate). ESPN resta
+la fonte delle partite della stagione corrente, perché per il 2026/27 xGTables pubblica
+solo risultato, xG e tiri, e per le stagioni passate fornisce solo la classifica usata
+per gli stemmi.
+
 ## Flusso previsto
 
 ```mermaid
 flowchart LR
-    A[CSV Understat + soccerdata] --> B[Python: validazione e cache]
+    A[CSV Understat + xGTables + ESPN] --> B[Python: validazione e cache]
     B --> C[(PostgreSQL: raw e audit)]
     C --> D[dbt: staging e marts]
     D --> E[Feature al cutoff temporale]
@@ -42,8 +57,8 @@ flowchart LR
 ```
 
 Nell'architettura finale Streamlit leggerà il database con utente read-only e
-cache. Nell'MVP attuale l'adapter legge soltanto i CSV per lo storico e Understat
-per la stagione corrente alla scadenza della cache o al refresh esplicito. UI:
+cache. Nell'MVP attuale l'adapter legge soltanto i CSV e i file partita salvati per lo
+storico e xGTables per la stagione corrente alla scadenza della cache o al refresh esplicito. UI:
 filtro stagione, xG/xGA/xA, punti cumulati e forma nella stagione live. Grafici di
 trend e distribuzioni predittive indicano campione, cutoff e ultimo aggiornamento.
 Valori mancanti rimangono tali: niente conversioni implicite in zero.
@@ -117,9 +132,9 @@ esplicita le dipendenze e produce documentazione del lineage.
 
 ## Quota, aggiornamenti e qualità
 
-Pianificare un unico batch giornaliero, senza livescore. L'adapter Understat usa
-un solo payload stagionale per squadra, giocatori e calendario; ha timeout,
-intervallo minimo locale, lock e nessun retry automatico. Non trattare il dato
+Pianificare un unico batch giornaliero, senza livescore. L'adapter xGTables legge
+il catalogo e tre CSV stagionali (classifica, calendario, giocatori), al massimo
+quattro richieste; ha timeout, intervallo minimo locale, lock e nessun retry automatico. Non trattare il dato
 pubblico come un SLA: cache, freschezza e fallimenti devono restare visibili.
 Le metriche avanzate sono disponibili per analisi descrittiva, ma richiedono
 snapshot storici per un uso ML rigoroso.
