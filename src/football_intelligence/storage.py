@@ -1,4 +1,4 @@
-"""Small local storage primitives shared by the Understat source and API facade."""
+"""Small local storage primitives shared by the season source and API facade."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
-# A live refresh makes at most three requests with 10-second timeouts; five minutes is far beyond it.
+# A live refresh makes at most four requests with 10-second timeouts; five minutes is far beyond it.
 STALE_LOCK_SECONDS = 300
 
 
@@ -61,12 +61,12 @@ def exclusive_run(directory):
         # A process killed mid-refresh never reaches the cleanup below; a lock older
         # than any bounded refresh is abandoned and is replaced once.
         if _lock_age(lock) < STALE_LOCK_SECONDS:
-            raise LockUnavailable("Another local Understat refresh is already running.") from None
+            raise LockUnavailable("Another local refresh is already running.") from None
         lock.unlink(missing_ok=True)
         try:
             handle = lock.open("x", encoding="utf-8")
         except FileExistsError:
-            raise LockUnavailable("Another local Understat refresh is already running.") from None
+            raise LockUnavailable("Another local refresh is already running.") from None
     try:
         with handle:
             handle.write(str(os.getpid()))

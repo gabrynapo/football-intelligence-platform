@@ -284,6 +284,19 @@ class PoliteSession:
         return data
 
 
+def fetch_standings(root, season, session, now=None, log=print):
+    """Save only one season's final table: a past season's clubs and crests, one request.
+
+    Fixtures and match pages for past seasons come from the Understat archive (scripts/fetch_history.py).
+    """
+    now = now or datetime.now(timezone.utc)
+    table = normalize_standings(session.get(STANDINGS_PATH, season=season), season)
+    write_json(season_dir(root) / f"standings-{season}.json",
+               {"source": "ESPN", "season": season, "fetched_at": now.isoformat(), "table": table})
+    log(f"{season}/{season + 1}: ESPN table saved ({len(table)} clubs, for crests)")
+    return table
+
+
 def fetch_season(root, season, session, now=None, log=print):
     """Save one season's fixtures and the detail of every finished match not saved yet."""
     now = now or datetime.now(timezone.utc)

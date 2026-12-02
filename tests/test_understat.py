@@ -1,24 +1,21 @@
 """Understat data contracts, historical isolation, transfer attribution and live caching."""
-from copy import deepcopy
-from datetime import datetime, timezone
-import json
-import logging
+from datetime import datetime
 import os
 from pathlib import Path
 import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from football_intelligence.storage import LockUnavailable, STALE_LOCK_SECONDS, exclusive_run
-from football_intelligence.understat_data import (UnderstatMaintenance, UnderstatSource, current_season,
-                                                  normalize_frame, player_totals, read_export)
-from football_intelligence.understat_live import BoundedSession, normalize_live, load
-from understat_fixtures import NOW, live_payload, player_row, write_season
+from football_intelligence.understat_data import (UnderstatSource, current_season, live_cache_path,
+                                                  normalize_frame, player_totals)
+from understat_fixtures import NOW, player_row, write_season
+from xgtables_fixtures import live_data
 
 
 class UnderstatTests(unittest.TestCase):
@@ -27,8 +24,7 @@ class UnderstatTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.now = [NOW]
-        self.loader = Mock(side_effect=lambda season, root: normalize_live(live_payload(), season,
-                           datetime.fromtimestamp(self.now[0], timezone.utc)))
+        self.loader = Mock(side_effect=live_data)
         self.source = UnderstatSource(self.root, clock=lambda: self.now[0], live_loader=self.loader)
 
     def test_csv_only_brighton_with_transfer_rows_and_all_original_values(self):
@@ -72,9 +68,11 @@ class UnderstatTests(unittest.TestCase):
 
     def test_current_season_one_snapshot_cache_and_refresh_cooldown(self):
         first = self.source.season(2026)
-        self.assertEqual(first.data["totals"]["xA"], 0.75)
-        self.assertEqual(first.data["team"]["ppda"], 6.0)
+        self.assertIsNone(first.data["totals"]["xA"])  # Not published by the live source: unknown, never 0.
+        self.assertIsNone(first.data["team"]["ppda"])
         self.assertEqual(first.data["players"][0]["xG90"], 1.7)
+        self.assertTrue(live_cache_path(self.root, 2026).exists())
+        self.assertFalse((self.root / "data/cache/understat").exists())  # An old Understat snapshot is never reused.
         self.source.players(2026)
         self.source.matches(2026)
         self.source.standings(2026, refresh=True)
@@ -123,54 +121,17 @@ class UnderstatTests(unittest.TestCase):
         self.assertIsNone(self.source.season(2027).data)
         self.loader.assert_not_called()
 
-    def test_live_preserves_multi_club_names_and_rejects_future_results(self):
-        raw = live_payload()
-        raw["playersData"][0]["team_title"] = "Arsenal,Brighton"
-        data = normalize_live(raw, 2026, datetime.fromtimestamp(NOW, timezone.utc))
-        self.assertTrue(data["players"][0]["multi_club"])
-        self.assertEqual(data["players"][0]["team"], "Arsenal,Brighton")
-        raw["datesData"][0]["datetime"] = "2027-01-01 12:00:00"
-        with self.assertRaises(ValueError):
-            normalize_live(raw, 2026, datetime.fromtimestamp(NOW, timezone.utc))
-
-    def test_soccerdata_adapter_uses_one_season_resource_and_bounded_session(self):
-        def close_test_logs():
-            logger = logging.getLogger()
-            for handler in logger.handlers[:]:
-                filename = getattr(handler, "baseFilename", None)
-                if filename and Path(filename).is_relative_to(self.root):
-                    logger.removeHandler(handler)
-                    handler.close()
-        self.addCleanup(close_test_logs)
-        raw = live_payload()
-        response = Mock()
-        response.content = json.dumps({"teams": raw["teamsData"], "players": raw["playersData"], "dates": raw["datesData"]}).encode()
-        with patch("football_intelligence.understat_live.BoundedSession.get", return_value=response) as get:
-            result = load(2026, self.root)
-        self.assertEqual(result["season"], 2026)
-        self.assertEqual(get.call_count, 2)
-        self.assertEqual(get.call_args_list[-1].args[0], "https://understat.com/getLeagueData/EPL/2026")
-
-    def test_maintenance_page_is_recognised_before_json_parsing(self):
-        page = Mock(content=b"<!DOCTYPE html><html><body><h1>We will come back soon</h1></body></html>")
-        data = Mock(content=b'{"note": "we will come back soon"}')
-        with patch("requests.Session.get", side_effect=[page, data]):
-            session = BoundedSession()
-            with self.assertRaises(UnderstatMaintenance):
-                session.get("https://understat.com/getLeagueData/EPL/2026")
-            self.assertIs(session.get("https://understat.com/getLeagueData/EPL/2026"), data)
-
-    def test_maintenance_failure_has_specific_message_and_is_logged(self):
+    def test_live_failure_has_a_fixed_message_and_is_logged(self):
         original = self.source.season(2026)
         self.now[0] += 3601
-        self.loader.side_effect = UnderstatMaintenance("Understat served its maintenance page.")
+        self.loader.side_effect = ValueError("xGTables served a web page instead of fixtures.csv. C:\\private\\path")
         with self.assertLogs("football_intelligence.understat_data", "WARNING") as logs:
             result = self.source.season(2026)
-        self.assertEqual(result.error_code, "understat_maintenance")
-        self.assertIn("maintenance", result.error)
+        self.assertEqual(result.error_code, "live_unavailable")
+        self.assertEqual(result.error, "xGTables could not load the current season. Historical seasons remain available.")
         self.assertTrue(result.stale)
         self.assertEqual(result.fetched_at, original.fetched_at)
-        self.assertIn("UnderstatMaintenance", logs.output[0])
+        self.assertIn("ValueError", logs.output[0])  # Details stay in the local log only.
 
     def test_abandoned_refresh_lock_is_replaced_but_a_recent_one_blocks(self):
         lock = self.root / "state" / "refresh.lock"

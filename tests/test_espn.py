@@ -7,13 +7,13 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from football_intelligence.espn_data import (attach_expected_goals, fetch_season, logo_url, normalize_schedule,
+from football_intelligence.espn_data import (attach_expected_goals, fetch_season, fetch_standings, logo_url, normalize_schedule,
                                              normalize_standings, normalize_summary, read_match, read_season,
                                              read_standings, team_logos)
 from football_intelligence.understat_data import UnderstatSource
-from football_intelligence.understat_live import normalize_live
 from espn_fixtures import schedule_2024, schedule_event, standings_2026, summary_900, write_espn, write_espn_standings
-from understat_fixtures import NOW, live_payload, write_season
+from understat_fixtures import NOW, write_season
+from xgtables_fixtures import live_data
 
 
 class NormalizeTests(unittest.TestCase):
@@ -94,6 +94,19 @@ class SavedDataTests(unittest.TestCase):
         fetch_season(self.root, 2024, session, now=now, log=lambda message: None)
         self.assertEqual([c.args[0] for c in session.get.call_args_list], ["/teams/331/schedule"])
 
+    def test_past_season_fetch_saves_only_its_table_and_never_overrides_the_record(self):
+        session = Mock()
+        session.get.side_effect = lambda path, **params: standings_2026(brighton_played=38) | {"children": [
+            {"standings": {**standings_2026(38)["children"][0]["standings"], "season": params["season"]}}]}
+        fetch_standings(self.root, 2024, session, now=datetime(2026, 11, 29, tzinfo=timezone.utc), log=lambda m: None)
+        self.assertEqual([c.kwargs for c in session.get.call_args_list], [{"season": 2024}])  # One request.
+        self.assertIsNone(read_season(self.root, 2024))  # No fixtures or match pages from ESPN.
+        self.assertEqual(read_standings(self.root, 2024)["table"][0]["matches"], 38)
+        write_season(self.root, 2024)  # The CSV table has 38 Brighton matches too, but the switch is live-only.
+        data = UnderstatSource(self.root, clock=lambda: NOW, live_loader=Mock(side_effect=live_data)).season(2024).data
+        self.assertEqual((data["record"]["source"], data["league_table"]), ("Understat CSV", None))
+        self.assertEqual(team_logos(["Brighton", "Arsenal"], self.root, 2024)["Arsenal"], logo_url("espn:359"))
+
     def test_current_season_fetch_also_saves_the_table(self):
         session = Mock()
         session.get.side_effect = lambda path, **params: (standings_2026() if path.endswith("/standings")
@@ -102,19 +115,19 @@ class SavedDataTests(unittest.TestCase):
         self.assertEqual(read_standings(self.root, 2026)["table"][0]["points"], 7)
 
     def test_newer_espn_record_replaces_results_but_not_expected_metrics(self):
-        loader = Mock(side_effect=lambda season, root: normalize_live(live_payload(), season, datetime.fromtimestamp(NOW, timezone.utc)))
+        loader = Mock(side_effect=live_data)
         source = UnderstatSource(self.root, clock=lambda: NOW, live_loader=loader)
-        write_espn_standings(self.root, brighton_played=1)  # Same matches as Understat: Understat stays.
+        write_espn_standings(self.root, brighton_played=1)  # Same matches as the live source: it stays.
         data = source.season(2026).data
-        self.assertEqual((data["record"]["source"], data["record"]["points"]), ("Understat", 3))
+        self.assertEqual((data["record"]["source"], data["record"]["points"]), ("xGTables (Sportmonks)", 3))
         self.assertIsNone(data["league_table"])
         write_espn_standings(self.root, brighton_played=3)  # ESPN is two matches ahead.
         data = source.season(2026).data
         self.assertEqual({k: data["record"][k] for k in ("source", "matches", "points", "number", "goals")},
                          {"source": "ESPN", "matches": 3, "points": 7, "number": 1, "goals": 5})
-        self.assertEqual(data["team"]["xG"], 1.7)  # Expected metrics remain Understat's own.
+        self.assertEqual(data["team"]["xG"], 1.7)  # Expected metrics remain the live source's own.
         self.assertEqual(len(data["league_table"]), 2)
-        self.assertTrue(any("Understat after 1 matches" in note for note in data["notes"]))
+        self.assertTrue(any("xGTables (Sportmonks) after 1 matches" in note for note in data["notes"]))
 
     def test_crests_match_names_to_saved_espn_clubs_only_when_unique(self):
         write_espn(self.root)  # 2024 clubs: Brighton & Hove Albion, Arsenal, Chelsea.
@@ -128,7 +141,7 @@ class SavedDataTests(unittest.TestCase):
     def test_source_uses_espn_fixtures_and_serves_match_pages(self):
         write_season(self.root, 2024)
         write_espn(self.root)
-        loader = Mock(side_effect=lambda season, root: normalize_live(live_payload(), season, datetime.fromtimestamp(NOW, timezone.utc)))
+        loader = Mock(side_effect=live_data)
         source = UnderstatSource(self.root, clock=lambda: NOW, live_loader=loader)
         season = source.season(2024).data
         self.assertTrue(season["match_details_available"])

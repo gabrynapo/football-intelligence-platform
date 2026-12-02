@@ -1,4 +1,4 @@
-"""Local FastAPI facade over historical CSVs and the current Understat snapshot."""
+"""Local FastAPI facade over historical CSVs, saved match files and the current xGTables snapshot."""
 
 from dataclasses import asdict
 
@@ -19,8 +19,8 @@ class DatasetResponse(BaseModel):
 
 app = FastAPI(
     title="Football Intelligence API",
-    description="Brighton season analytics from local Understat CSVs and a cached live soccerdata snapshot. No provider tokens required.",
-    version="0.2.0",
+    description="Brighton season analytics from local Understat CSVs and a cached live xGTables (Sportmonks) snapshot. No provider tokens required.",
+    version="0.3.0",
 )
 
 
@@ -80,7 +80,7 @@ def comparison(response: Response, refresh: bool = False, source: UnderstatSourc
 
 
 @app.get("/api/v1/matches/{match_id}", response_model=DatasetResponse)
-def match(response: Response, match_id: str = PathParameter(pattern=r"^espn:\d{1,12}$"),
+def match(response: Response, match_id: str = PathParameter(pattern=r"^(espn|understat):\d{1,12}$"),
           source: UnderstatSource = Depends(get_source)) -> dict:
     return deliver(source.match(match_id), response)
 

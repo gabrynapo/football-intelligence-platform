@@ -9,7 +9,7 @@ from .storage import Dataset
 
 
 class ApiDashboardSource:
-    """Read the local Understat FastAPI facade without exposing its cache internals."""
+    """Read the local FastAPI facade without exposing its cache internals."""
 
     def __init__(self, base_url: str):
         parsed = urlsplit(base_url)

@@ -1,5 +1,4 @@
 """New backend defaults and season contracts, without real CSVs or network calls."""
-from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -12,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from fastapi.testclient import TestClient
 from football_intelligence.web_api import app, get_source
 from football_intelligence.understat_data import UnderstatSource
-from football_intelligence.understat_live import normalize_live
 from football_intelligence.dashboard_client import ApiDashboardSource
-from understat_fixtures import NOW, live_payload, write_season
+from understat_fixtures import NOW, write_season
+from xgtables_fixtures import live_data
 from espn_fixtures import write_espn
 
 
@@ -23,7 +22,7 @@ class UnderstatAPITests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         write_season(self.tmp.name)
-        self.loader = Mock(side_effect=lambda season, root: normalize_live(live_payload(), season, datetime.fromtimestamp(NOW, timezone.utc)))
+        self.loader = Mock(side_effect=live_data)
         self.source = UnderstatSource(self.tmp.name, clock=lambda: NOW, live_loader=self.loader)
         app.dependency_overrides[get_source] = lambda: self.source
         self.addCleanup(app.dependency_overrides.clear)
@@ -49,7 +48,7 @@ class UnderstatAPITests(unittest.TestCase):
         with patch("football_intelligence.dashboard_client.urlopen", side_effect=local_open):
             remote = ApiDashboardSource("http://localhost:8000")
             self.assertEqual(remote.season(2026).data["team"]["points"], 3)
-            self.assertEqual(remote.matches(2026).data["brighton_team_id"], "understat:220")
+            self.assertEqual(remote.matches(2026).data["brighton_team_id"], "xgtables:78")
             self.assertEqual(len(remote.players(2026).data["players"]), 1)
             self.assertEqual(len(remote.comparison().data["rows"]), 2)
             history = remote.player_history().data["rows"]
@@ -64,6 +63,8 @@ class UnderstatAPITests(unittest.TestCase):
         self.assertEqual(found.json()["data"]["home"]["score"], 2)
         self.assertEqual(self.client.get("/api/v1/matches/espn:999").json()["error_code"], "missing_data")
         self.assertEqual(self.client.get("/api/v1/matches/not-a-match").status_code, 422)
+        self.assertEqual(self.client.get("/api/v1/matches/understat:26001").json()["error_code"], "missing_data")  # Route accepts it.
+        self.assertEqual(self.client.get("/api/v1/matches/understat:../x").status_code, 404)
         with patch("football_intelligence.dashboard_client.urlopen",
                    side_effect=lambda request, timeout: BytesIO(self.client.get(urlsplit(request.full_url).path).content)):
             self.assertEqual(ApiDashboardSource("http://localhost:8000").match("espn:900").data["referee"], "Test Referee")
@@ -73,6 +74,6 @@ class UnderstatAPITests(unittest.TestCase):
         self.loader.side_effect = ConnectionError()
         response = self.client.get("/api/v1/seasons/2026/brighton/summary")
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["error_code"], "understat_unavailable")
+        self.assertEqual(response.json()["error_code"], "live_unavailable")
         self.assertEqual(self.client.get("/api/v1/seasons/2020/brighton/summary").status_code, 503)
         self.assertEqual(self.client.get("/api/v1/seasons/1999/brighton/summary").status_code, 422)
