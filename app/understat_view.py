@@ -9,6 +9,7 @@ import streamlit as st
 
 from football_intelligence.analytics import match_rows, season_label, summary
 from football_intelligence.espn_data import logo_url
+from football_intelligence.understat_data import xA_label
 from charts import finish, form_chart, goals_chart, points_chart, BLUE, TEAL, GOLD
 from metric_labels import TEAM_LABELS
 from league_view import render_league
@@ -32,6 +33,12 @@ def two_decimals(frame):
     """Show decimal columns with two digits; integer columns (points, matches) stay whole numbers."""
     return {c: st.column_config.NumberColumn(format="%.2f") for c in frame.columns
             if pd.api.types.is_float_dtype(frame[c])}
+
+
+def without_empty_columns(frame):
+    """Drop columns a source does not publish (every value missing); return the frame and their labels."""
+    empty = [c for c in frame.columns if frame[c].isna().all()]
+    return frame.drop(columns=empty), empty
 
 
 def paired_chart(categories, actual, expected, names=("Actual", "Expected")):
@@ -87,18 +94,27 @@ def render_comparison(source):
     labels = [season_label(r["season"]) for r in rows]
     fig = go.Figure()
     fig.add_bar(x=labels, y=[r.get("xG") for r in rows], name="Team xG", marker_color=BLUE)
+    # Hatching marks partial xA only; a season whose source publishes no xA has no bar at all.
     fig.add_bar(x=labels, y=[r.get("xA") for r in rows], name="Player xA (hatched = partial)", marker_color=TEAL,
-                marker_pattern_shape=["" if r["xA_complete"] else "/" for r in rows],
-                customdata=["Complete player rows" if r["xA_complete"] else "Partial: multi-club or missing values excluded" for r in rows],
+                marker_pattern_shape=["/" if r.get("xA_available", True) and not r["xA_complete"] else "" for r in rows],
+                customdata=["Not published for this season" if not r.get("xA_available", True)
+                            else "Complete player rows" if r["xA_complete"]
+                            else "Partial: multi-club or missing values excluded" for r in rows],
                 hovertemplate="%{x}<br>xA: %{y:.2f}<br>%{customdata}<extra></extra>")
     st.plotly_chart(finish(fig, 360, "Season total"), width="stretch", key="season_xg_xa")
     st.caption("Team xG comes from standings. xA sums Brighton-only player rows; hatched bars are partial and exclude combined transfer rows. Current-season totals cover only matches played so far.")
+    models = sorted({r.get("xg_model", "Understat") for r in rows})
+    if len(models) > 1:
+        st.caption("xG model: " + ", ".join(f"{m} for {', '.join(season_label(r['season']) for r in rows if r.get('xg_model', 'Understat') == m)}"
+                                            for m in models)
+                   + ". The models differ, so compare xG, xGA and expected points within the same model.")
     left, right = st.columns(2)
     left.plotly_chart(paired_chart(labels, [r.get("goals") for r in rows], [r.get("xG") for r in rows], ("Goals", "xG")),
                       width="stretch", key="season_goals_xg")
     right.plotly_chart(paired_chart(labels, [r.get("points") for r in rows], [r.get("xPTS") for r in rows], ("Points", "Expected points")),
                        width="stretch", key="season_points_xpts")
     comparison = pd.DataFrame(rows).rename(columns={**TEAM_LABELS, "season": "Season", "xA_complete": "xA complete",
+                                                   "xA_available": "xA available", "xg_model": "xG model",
                                                    "excluded_multi_club": "Multi-club rows excluded", "source": "Source", "stale": "Stale snapshot"})
     comparison["Season"] = comparison["Season"].map(season_label)
     if "Played" in comparison:
@@ -129,12 +145,12 @@ def render_dashboard(source, season, dataset):
                                 fmt(record.get("goals")), fmt(record.get("ga"))]):
         col.metric(label, value)
     metrics = st.columns(4)
-    for col, label, value in zip(metrics, ["Expected goals · xG", "Expected goals against · xGA", "Expected points", "xA" if totals.get("xA_complete") else "xA (partial)"],
+    for col, label, value in zip(metrics, ["Expected goals · xG", "Expected goals against · xGA", "Expected points", xA_label(totals)],
                                [team.get("xG"), team.get("xGA"), team.get("xPTS"), totals.get("xA")]):
         col.metric(label, fmt(value, 2))
     if record.get("source") == "ESPN":
         st.caption(f"Points, position and goals: ESPN after {fmt(played)} matches. "
-                   f"Expected metrics: Understat snapshot after {fmt(team.get('matches'))} matches; ESPN has no xG data.")
+                   f"Expected metrics: {data.get('source')} after {fmt(team.get('matches'))} matches; ESPN has no xG data.")
     rows = []
     if data.get("match_details_available"):
         try:
@@ -180,16 +196,21 @@ def render_dashboard(source, season, dataset):
                                 mode="lines+markers", line_color=GOLD)
                 right.plotly_chart(finish(fig, 300, "Expected goals"), width="stretch", key="match_xg")
         elif not data.get("match_details_available"):
-            st.info("The historical CSVs contain season totals, not individual matches. Match-by-match charts are available for the live season when Understat returns results.")
+            st.info("The historical CSVs contain season totals, not individual matches. For this season's fixtures, "
+                    "match xG and match pages, run scripts/fetch_history.py (Understat archive).")
         st.subheader("All team statistics")
         if team:
-            team_table = pd.DataFrame([team]).rename(columns=TEAM_LABELS)
+            team_table, empty = without_empty_columns(pd.DataFrame([team]).rename(columns=TEAM_LABELS))
             st.dataframe(team_table, hide_index=True, width="stretch", column_config=two_decimals(team_table))
+            if empty:
+                st.caption("Not available for this season: " + ", ".join(empty) + ".")
         with st.expander("Advanced team metrics"):
             st.markdown("**NPxG / NPxGA:** expected goals for/against excluding penalties. **NPxGD:** their difference. "
                         "**PPDA:** opposition passes per defensive action; lower values indicate more intense pressing. "
                         "**PPDA allowed:** the opposing teams' pressing measure. **Deep completions:** passes completed close to goal. "
-                        "**xPTS:** expected points from the chance-quality model. Team xG is kept separate from the sum of player xG in the supplied files.")
+                        "**xPTS:** expected points from the chance-quality model. Team xG is kept separate from the sum of player xG in the supplied files. "
+                        "Seasons up to 2025/26 use Understat's xG model; from 2026/27 the values come from Sportmonks (via xGTables), "
+                        "which does not publish the non-penalty, PPDA and deep-completion fields.")
     with matches_tab:
         st.subheader("Albion's fixtures")
         if not rows:
@@ -214,13 +235,16 @@ def render_dashboard(source, season, dataset):
             filtered = [r for r in rows if (venue == "All" or venue == r["venue"])
                         and (phase == "All" or r["played"] == (phase == "Finished"))]
             frame = pd.DataFrame([{"Date": r["date"].strftime("%d/%m/%Y") if r["date"] else None,
-                                   "Logo": logo_url(r.get("opponent_id")), "Opponent": r["opponent"], "Venue": r["venue"],
+                                   # Understat ids carry no crest; fall back to the name matched to saved ESPN clubs.
+                                   "Logo": logo_url(r.get("opponent_id")) or (data.get("logos") or {}).get(r["opponent"]),
+                                   "Opponent": r["opponent"], "Venue": r["venue"],
                                    "BHA score": f"{r['gf']}–{r['ga']}" if r["played"] else None,
                                    "xG": r["xg"], "xGA": r["xga"],
                                    "Result": r["result"], "Points": r["points"],
-                                   "Status": "Finished" if r["played"] else "In play" if r["status"] == "IN_PLAY" else "Scheduled",
+                                   "Status": ("Finished" if r["played"] else "In play" if r["status"] == "IN_PLAY"
+                                              else "Postponed" if r["status"] == "POSTPONED" else "Scheduled"),
                                    # Relative link: opens this app's match page in a new browser tab.
-                                   "Details": f"?match={r['id']}" if r["played"] and str(r["id"]).startswith("espn:") else None}
+                                   "Details": f"?match={r['id']}" if r["played"] and str(r["id"]).startswith(("espn:", "understat:")) else None}
                                   for r in filtered])
             config = {c: st.column_config.NumberColumn(format="%.2f") for c in ("xG", "xGA")}
             config["Details"] = st.column_config.LinkColumn("Details", display_text="Open ↗",
@@ -230,7 +254,8 @@ def render_dashboard(source, season, dataset):
             if not filtered:
                 st.info("No matches match the filters.")
             elif not frame["Details"].notna().any():
-                st.caption("Match pages need the ESPN download: run scripts/fetch_matches.py.")
+                st.caption("Match pages need a download: scripts/fetch_matches.py for the current season (ESPN), "
+                           "scripts/fetch_history.py for past seasons (Understat archive).")
             st.download_button("Download filtered matches · CSV",
                                frame.drop(columns=["Logo", "Details"], errors="ignore").to_csv(index=False).encode("utf-8-sig"),
                                file_name=f"brighton-{season}-matches.csv", mime="text/csv")
@@ -239,7 +264,7 @@ def render_dashboard(source, season, dataset):
         table = data.get("standings", [])
         latest = data.get("league_table")
         if latest:
-            # The Understat snapshot is behind: show ESPN's current table, keep Understat's advanced one below.
+            # The live snapshot is behind: show ESPN's current table, keep the source's advanced one below.
             frame = pd.DataFrame(latest)
             frame.insert(frame.columns.get_loc("team"), "Logo", frame.pop("team_id").map(logo_url))
             frame = frame.rename(columns=TEAM_LABELS)
@@ -254,17 +279,19 @@ def render_dashboard(source, season, dataset):
             if not latest:
                 st.info("No standings are available for this season.")
         else:
-            frame = pd.DataFrame(table).rename(columns=TEAM_LABELS)
-            # Understat rows carry names only; crests come from the ESPN clubs saved for the season.
+            frame, empty = without_empty_columns(pd.DataFrame(table).rename(columns=TEAM_LABELS))
+            # Source rows carry names only; crests come from the ESPN clubs saved for the season.
             frame.insert(frame.columns.get_loc("Team"), "Logo", frame["Team"].map((data.get("logos") or {}).get))
-            container = (st.expander(f"Advanced metrics · Understat snapshot after {fmt(team.get('matches'))} matches")
+            container = (st.expander(f"Advanced metrics · {data.get('source')} after {fmt(team.get('matches'))} matches")
                          if latest else st.container())
             with container:
                 st.dataframe(highlight_brighton(frame), hide_index=True, width="stretch", height=740,
                              column_config={"Logo": LOGO_COLUMN})
-                st.download_button("Download Understat standings · CSV" if latest else "Download standings · CSV",
+                if empty:
+                    st.caption("Not available for this season: " + ", ".join(empty) + ".")
+                st.download_button("Download advanced standings · CSV" if latest else "Download standings · CSV",
                                    frame.drop(columns="Logo").to_csv(index=False).encode("utf-8-sig"),
-                                   file_name=f"premier-league-{season}-{'understat-' if latest else ''}standings.csv",
+                                   file_name=f"premier-league-{season}-{'advanced-' if latest else ''}standings.csv",
                                    mime="text/csv")
     with league_tab:
         render_league(data, season)

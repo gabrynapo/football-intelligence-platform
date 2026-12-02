@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from football_intelligence.analytics import season_label
-from football_intelligence.understat_data import player_totals
+from football_intelligence.understat_data import player_totals, xA_label
 from charts import finish, BLUE
 from metric_labels import PLAYER_LABELS
 
@@ -38,7 +38,7 @@ def render_players(data, season):
     frame = pd.DataFrame(players)
     totals = player_totals(players)
     metrics = st.columns(4)
-    for col, label, value in zip(metrics, ["Players", "Recorded goals", "Recorded assists", "xA" if totals["xA_complete"] else "xA (partial)"],
+    for col, label, value in zip(metrics, ["Players", "Recorded goals", "Recorded assists", xA_label(totals)],
                                [len(players), totals["goals"], totals["assists"], totals["xA"]]):
         col.metric(label, "—" if value is None else f"{value:.2f}" if label.startswith("xA") else f"{value:g}")
     if totals["excluded_multi_club"]:
@@ -79,10 +79,14 @@ def render_players(data, season):
     if "position" in table:
         table["position"] = table["position"].map(position_label)
         table = table[["player", "position"] + [c for c in table.columns if c not in ("player", "position")]]
-    table = table.drop(columns=[c for c in HIDDEN_TABLE_COLUMNS if c in table]).rename(columns=PLAYER_LABELS)
+    # Fields the season's source does not publish are empty for every player: hide them and say so.
+    unavailable = [c for c in frame.columns if c not in HIDDEN_TABLE_COLUMNS and frame[c].isna().all()]
+    table = table.drop(columns=[c for c in HIDDEN_TABLE_COLUMNS + tuple(unavailable) if c in table]).rename(columns=PLAYER_LABELS)
     st.dataframe(table, hide_index=True, width="stretch",
                  column_config={label: st.column_config.NumberColumn(format="%.2f") for field, label in PLAYER_LABELS.items()
                                 if field.startswith("x") or field.startswith("NPx")})
+    if unavailable:
+        st.caption("Not available for this season: " + ", ".join(PLAYER_LABELS.get(c, c) for c in unavailable) + ".")
     st.download_button("Download filtered players · CSV", filtered.rename(columns=PLAYER_LABELS).to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"brighton-{season}-players.csv", mime="text/csv")
     indices = filtered.index.tolist()
@@ -93,7 +97,7 @@ def render_players(data, season):
         st.caption(f"{player['team']} · {season_label(season)}")
         if player["multi_club"]:
             st.warning("This row contains combined statistics for all listed clubs. A Brighton-only split is not available in this file.")
-        fields = [field for field in frame.columns if field not in ("player", "team", "multi_club")]
+        fields = [field for field in frame.columns if field not in ("player", "team", "multi_club", *unavailable)]
         st.dataframe(pd.DataFrame({"Metric": [PLAYER_LABELS.get(f, f) for f in fields],
                                   "Value": ["—" if pd.isna(player[f]) else position_label(player[f]) if f == "position"
                                             else f"{player[f]:.2f}" if isinstance(player[f], float)
@@ -103,7 +107,9 @@ def render_players(data, season):
                     "**xGChain:** xG of possessions a player participates in. **xGBuildup:** contribution earlier in those possessions, excluding the final shot and key pass. "
                     "**/ 90:** rate per 90 minutes. Chain and buildup contributions overlap between teammates and should not be summed as team xG. "
                     "**Position:** every role Understat recorded for the player this season (goalkeeper, defender, midfielder, forward). "
-                    "It is blank for players with only appearances from the bench. Positions exist for the live season only.")
+                    "It is blank for players with only appearances from the bench, and absent when the season's source does not publish positions. "
+                    "**Sources:** Understat for seasons up to 2025/26; Sportmonks via xGTables from 2026/27, which publishes appearances, "
+                    "minutes, goals, assists, shots and xG only. Its rows are split by club, so they are always Brighton-only.")
 
 
 def trend_heatmap(values, minutes, label, decimals):
@@ -166,6 +172,10 @@ def render_player_trends(source):
     st.caption(f"Players with at least {minimum:,} minutes in two or more seasons, most minutes first. Empty cells: "
                "the player was not at Brighton, played fewer minutes or the value is missing; they are never zero. "
                "Players are linked by name; rows combining clubs are excluded. The current season is partial.")
+    if frame.get("xg_model") is not None and frame["xg_model"].nunique() > 1:
+        st.caption("From 2026/27 xG comes from Sportmonks instead of Understat: a change in xG across that boundary can "
+                   "reflect the model, not only the player. The two sources may also spell a name differently, "
+                   "in which case the player is not linked across that boundary.")
     player = st.selectbox("Player trend", list(order), key="trend_player")
     history = trend[trend["player"] == player]
     with st.container(border=True):

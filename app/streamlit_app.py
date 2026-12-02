@@ -124,17 +124,19 @@ except (KeyError, TypeError, ValueError):
 
 with st.sidebar:
     season = st.selectbox("Season", seasons, format_func=season_label)
-    st.caption("Historical seasons: local CSVs. Current season: Understat.")
+    st.caption("Historical seasons: local Understat CSVs. Current season: xGTables (Sportmonks).")
     refresh = st.button("Refresh season", width="stretch")
     st.divider()
     st.markdown("**One club, every perspective.**")
     st.caption("Results, expected goals and the players behind the numbers.")
     st.divider()
-    st.caption("Data: Understat · via soccerdata and local exports.\n\nNo API token required.")
+    st.caption("Data: Sportmonks via xGTables (current season) · Understat (past seasons) · ESPN (fixtures and match pages)."
+               "\n\nNo API token required.")
 
 st.markdown(f'<div class="hero"><div class="eyebrow">PREMIER LEAGUE / SEASON CENTRE</div><h1>Brighton, beyond the score.</h1><p>Results, expected goals and numbers behind the Albion season.</p><span class="pill">SEASON {season_label(season)}</span> <span class="pill">BRIGHTON & HOVE ALBION</span></div>', unsafe_allow_html=True)
 with st.spinner("Loading season data…"):
     dataset = source.season(season, refresh=refresh)
 render_dashboard(source, season, dataset)
 st.divider()
-st.caption("Football Intelligence Platform · Understat · Descriptive analysis; no predictions generated.")
+st.caption("Football Intelligence Platform · Data provided by Sportmonks via xGTables (xgtables.io) · Understat · ESPN · "
+           "Descriptive analysis; no predictions generated.")

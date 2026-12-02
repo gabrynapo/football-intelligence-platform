@@ -2,19 +2,28 @@
 
 from datetime import datetime
 from html import escape
+import math
 import re
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from football_intelligence.espn_data import BRIGHTON_ID, logo_url
+from football_intelligence.xgtables_data import HISTORY_BRIGHTON_ID
 
 ROME = ZoneInfo("Europe/Rome")
 BRIGHTON_COLOR, OTHER_COLOR = "#1475E1", "#A9B6C8"  # Colour follows the club, home or away.
+# Shot map: two categorical hues, validated with the dataviz palette checks (contrast relieved by labels and a table).
+SHOT_COLORS = {"brighton": "#1475E1", "other": "#C98A1A"}
+PITCH_LINE = "#C9D3E0"
 EVENT_LABELS = {"goal": ("⚽", "Goal"), "penalty_goal": ("⚽", "Penalty goal"), "own_goal": ("⚽", "Own goal"),
                 "penalty_missed": ("✖", "Penalty missed"), "yellow_card": ("🟨", "Yellow card"),
                 "red_card": ("🟥", "Red card"), "substitution": ("⇄", "Substitution")}
-KEY_STATS = ("possessionPct", "totalShots", "shotsOnTarget", "wonCorners", "foulsCommitted", "yellowCards")
+KEY_STATS = ("expectedGoals", "possessionPct", "totalShots", "shotsOnTarget", "wonCorners", "foulsCommitted", "yellowCards")
+SHOT_RESULTS = {"Goal": "Goal", "SavedShot": "Saved", "MissedShots": "Missed", "BlockedShot": "Blocked",
+                "ShotOnPost": "Hit the post"}
 # ESPN position codes name formation slots, so the same code can sit in different lines
 # (LM is a holding midfielder in a 4-2-3-1 and a wing-back in a 3-4-2-1). Depth only orders
 # players from goal to attack; the formation string decides where each line ends.
@@ -31,8 +40,12 @@ def fmt(value, percent=False):
     return f"{value:g}%" if percent else f"{value:g}"
 
 
+def is_brighton(team):
+    return team.get("id") in (BRIGHTON_ID, HISTORY_BRIGHTON_ID)
+
+
 def colors(match):
-    return {side: BRIGHTON_COLOR if match[side]["id"] == BRIGHTON_ID else OTHER_COLOR for side in ("home", "away")}
+    return {side: BRIGHTON_COLOR if is_brighton(match[side]) else OTHER_COLOR for side in ("home", "away")}
 
 
 def depth(player):
@@ -118,7 +131,10 @@ def pitch(match):
             for column, player in enumerate(line):
                 x = 100 * (column + 1) / (len(line) + 1)
                 x = x if side_name == "home" else 100 - x  # The away team faces the other way.
-                title = f"{player.get('name')} · #{player.get('jersey')} · {player.get('position')}"
+                title = " · ".join(str(part) for part in (
+                    player.get("name"), f"#{player['jersey']}" if player.get("jersey") else None,
+                    player.get("understat_position") or player.get("position"),
+                    f"xG {player['xg']:.2f}" if player.get("xg") is not None else None) if part)
                 players.append(f'<div class="pl" style="left:{x:.1f}%;top:{y:.1f}%" title="{escape(title)}">'
                                f'{shirt(player, palette[side_name])}<span class="pname">{escape(short_name(player.get("name")))}</span>'
                                f'<span class="pmarks">{escape(marks(player))}</span></div>')
@@ -146,7 +162,7 @@ def bench(match, side_name):
 
 def crest(team):
     # Decorative: the club name sits next to it, so the alt text is empty.
-    url = logo_url(team.get("id"))
+    url = logo_url(team.get("id")) or team.get("logo")  # Understat pages carry a crest matched by name.
     return f'<img class="crest-badge" src="{escape(url)}" alt="">' if url else ""
 
 
@@ -157,7 +173,10 @@ def scoreboard(match):
     halftime = (f"Half time {home['halftime']} – {away['halftime']}"
                 if finished and home["halftime"] is not None and away["halftime"] is not None else
                 "Full time" if finished else "Not played yet")
-    kickoff = datetime.fromisoformat(match["date"]).astimezone(ROME).strftime("%a %d/%m/%Y · %H:%M (Rome)")
+    when = datetime.fromisoformat(match["date"])
+    # Understat dates have no kickoff time: show the day only, never an invented 00:00.
+    kickoff = (when.strftime("%a %d/%m/%Y") if match.get("date_precision") == "day"
+               else when.astimezone(ROME).strftime("%a %d/%m/%Y · %H:%M (Rome)"))
     details = [kickoff, match.get("venue"), f"Referee: {match['referee']}" if match.get("referee") else None,
                f"Attendance: {match['attendance']:,}" if match.get("attendance") else None]
     return (f'<div class="scoreboard"><div class="season">{escape(match.get("season_name") or "Premier League")}</div>'
@@ -203,6 +222,57 @@ def stat_bars(match, keys=None):
     return '<div class="stat-list">' + "".join(rows) + "</div>"
 
 
+def shot_map(match):
+    """Every shot on one horizontal pitch (105 × 68 m): home attacks right, away left. Size follows xG;
+    a filled marker is a goal, a ring any other outcome. Own goals are not the scorer's shots and are left out."""
+    fig = go.Figure()
+    line = dict(color=PITCH_LINE, width=1)
+    for x0, y0, x1, y1 in ((0, 0, 105, 68), (0, 13.84, 16.5, 54.16), (88.5, 13.84, 105, 54.16),
+                           (0, 24.84, 5.5, 43.16), (99.5, 24.84, 105, 43.16)):
+        fig.add_shape(type="rect", x0=x0, y0=y0, x1=x1, y1=y1, line=line, layer="below")
+    fig.add_shape(type="line", x0=52.5, y0=0, x1=52.5, y1=68, line=line, layer="below")
+    fig.add_shape(type="circle", x0=52.5 - 9.15, y0=34 - 9.15, x1=52.5 + 9.15, y1=34 + 9.15, line=line, layer="below")
+    for side_name in ("home", "away"):
+        team = match[side_name]
+        color = SHOT_COLORS["brighton" if is_brighton(team) else "other"]
+        shots = [s for s in match.get("shots", []) if s["side"] == side_name and s["result"] != "OwnGoal"]
+        for goal in (True, False):
+            rows = [s for s in shots if (s["result"] == "Goal") == goal]
+            if not rows:
+                continue
+            # Understat coordinates run 0–1 towards the opponent's goal; the away side is mirrored.
+            xs = [s["x"] * 105 if side_name == "home" else (1 - s["x"]) * 105 for s in rows]
+            ys = [s["y"] * 68 if side_name == "home" else (1 - s["y"]) * 68 for s in rows]
+            fig.add_scatter(
+                x=xs, y=ys, mode="markers", name=f"{team['name']} · {'goals' if goal else 'other shots'}",
+                legendgroup=side_name,
+                marker=dict(size=[8 + 34 * math.sqrt(s["xg"]) for s in rows], color=color if goal else "rgba(0,0,0,0)",
+                            symbol="circle", line=dict(color="white" if goal else color, width=2)),
+                customdata=[[s["player"], s["minute"], s["xg"], SHOT_RESULTS.get(s["result"], s["result"]),
+                             s.get("situation") or "—", s.get("assisted_by") or "—"] for s in rows],
+                hovertemplate="%{customdata[0]} · %{customdata[1]}'<br>xG %{customdata[2]:.2f} · %{customdata[3]}"
+                              "<br>%{customdata[4]} · assist: %{customdata[5]}<extra></extra>")
+    # Direct labels say who attacks which way, so identity never rests on colour alone.
+    for side_name, x, anchor, arrow in (("home", 103, "right", "→"), ("away", 2, "left", "←")):
+        fig.add_annotation(x=x, y=71, text=f"{escape(match[side_name]['name'])} attacks {arrow}", showarrow=False,
+                           xanchor=anchor, font=dict(color="#102F55", size=12))
+    fig.update_layout(height=440, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="white", hovermode="closest",
+                      margin=dict(l=8, r=8, t=56, b=8), font=dict(family="Arial", color="#102F55"),
+                      legend=dict(orientation="h", y=1.18, x=0))
+    fig.update_xaxes(range=[-2, 107], visible=False)
+    fig.update_yaxes(range=[-2, 73], visible=False, scaleanchor="x", scaleratio=1)
+    return fig
+
+
+def shot_table(match):
+    """The shot map as a table: the accessible, sortable view of the same shots."""
+    names = {side_name: match[side_name]["name"] for side_name in ("home", "away")}
+    return pd.DataFrame([{"Minute": s["minute"], "Team": names[s["side"]], "Player": s["player"], "xG": s["xg"],
+                          "Outcome": "Own goal" if s["result"] == "OwnGoal" else SHOT_RESULTS.get(s["result"], s["result"]),
+                          "Situation": s.get("situation"), "Body part": s.get("shot_type"), "Assist": s.get("assisted_by")}
+                         for s in sorted(match.get("shots", []), key=lambda s: s["minute"])])
+
+
 def render_match_page(source, match_id):
     st.markdown('<a class="back-link" href="./" target="_self">← Back to the dashboard</a>', unsafe_allow_html=True)
     result = source.match(match_id)
@@ -210,13 +280,20 @@ def render_match_page(source, match_id):
         st.error(result.error or "This match is not available.")
         return
     match = result.data
+    source_name = match.get("source", "ESPN")
+    understat = source_name != "ESPN"
     st.markdown(scoreboard(match), unsafe_allow_html=True)
-    summary, statistics, lineups = st.tabs(["Summary", "Statistics", "Lineups"])
+    has_shots = bool(match.get("shots"))
+    tabs = st.tabs(["Summary", "Statistics", "Lineups"] + (["Shots"] if has_shots else []))
+    summary, statistics, lineups = tabs[:3]
     with summary:
         events = timeline(match)
         left, right = st.columns([3, 2])
         with left:
             st.subheader("Key moments")
+            if match.get("events_origin") == "shots":
+                st.caption("The archive has no event list for this match: goals come from its shots, "
+                           "substitution minutes are estimated from minutes played and cards are not available.")
             if events:
                 st.markdown(events, unsafe_allow_html=True)
             else:
@@ -227,9 +304,10 @@ def render_match_page(source, match_id):
     with statistics:
         if match.get("stats"):
             st.markdown(stat_bars(match), unsafe_allow_html=True)
-            st.caption("Team statistics from ESPN. Bars show each side's share of the combined value.")
+            st.caption(f"Team statistics from {source_name}. Bars show each side's share of the combined value"
+                       + (" (for PPDA a lower value means more pressing)." if understat else "."))
         else:
-            st.info("ESPN has no team statistics for this match.")
+            st.info(f"{source_name} has no team statistics for this match.")
     with lineups:
         if not match.get("lineups"):
             st.info("Lineups are not available for this match.")
@@ -239,5 +317,15 @@ def render_match_page(source, match_id):
             with right:
                 st.markdown(bench(match, "home") + bench(match, "away"), unsafe_allow_html=True)
                 st.caption("⚽ goal · 🟨 yellow card · 🟥 red card · ↓ substituted · ↑ came on. "
-                           "Positions follow ESPN's formation slots.")
-    st.caption(f"Source: ESPN · saved {str(result.fetched_at)[:10] if result.fetched_at else 'date not available'}")
+                           + ("Positions and the formation follow the roles Understat recorded; it lists only the "
+                              "substitutes who came on and no shirt numbers. A substitution minute missing from its "
+                              "events is estimated from minutes played." if understat
+                              else "Positions follow ESPN's formation slots."))
+    if has_shots:
+        with tabs[3]:
+            st.plotly_chart(shot_map(match), width="stretch", key="shot_map")
+            st.caption("Marker size follows each shot's xG; filled markers are goals, rings are saved, missed, "
+                       "blocked or post. Own goals are not counted as shots. Understat xG model.")
+            st.dataframe(shot_table(match), hide_index=True, width="stretch",
+                         column_config={"xG": st.column_config.NumberColumn(format="%.2f")})
+    st.caption(f"Source: {source_name} · saved {str(result.fetched_at)[:10] if result.fetched_at else 'date not available'}")

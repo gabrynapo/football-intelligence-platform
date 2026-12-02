@@ -1,4 +1,4 @@
-"""English display names for every field in the supplied Understat exports."""
+"""English display names for every field in the Understat exports and the xGTables season."""
 
 PLAYER_LABELS = {
     "number": "Source row", "player": "Player", "team": "Club(s)", "apps": "Apps", "min": "Minutes",
@@ -6,7 +6,7 @@ PLAYER_LABELS = {
     "xA": "xA", "xGChain": "xGChain", "xGBuildup": "xGBuildup", "xG90": "xG / 90",
     "NPxG90": "NPxG / 90", "xA90": "xA / 90", "xG90xA90": "(xG + xA) / 90",
     "NPxG90xA90": "(NPxG + xA) / 90", "xGChain90": "xGChain / 90", "xGBuildup90": "xGBuildup / 90",
-    "multi_club": "Multiple clubs", "position": "Position", "player_id": "Understat player ID",
+    "multi_club": "Multiple clubs", "position": "Position", "player_id": "Provider player ID",
     "shots": "Shots", "key_passes": "Key passes", "yellow_cards": "Yellow cards", "red_cards": "Red cards",
 }
 TEAM_LABELS = {

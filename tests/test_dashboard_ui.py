@@ -1,6 +1,5 @@
-﻿"""Offline Streamlit tests for local CSV seasons and live Understat snapshots."""
+﻿"""Offline Streamlit tests for local CSV seasons and live xGTables snapshots."""
 
-from datetime import datetime, timezone
 from pathlib import Path
 import os
 import sys
@@ -15,11 +14,11 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "app"))
 
 from football_intelligence.understat_data import UnderstatSource
-from football_intelligence.understat_live import normalize_live
 from understat_view import last_five_card, stat_card, value_line
 from squad_view import position_label
 from match_view import formation_lines, short_name
-from understat_fixtures import NOW, live_payload, write_season
+from understat_fixtures import NOW, write_season
+from xgtables_fixtures import live_data
 from espn_fixtures import write_espn, write_espn_standings
 
 CREST = "https://a.espncdn.com/i/teamlogos/soccer/500/{}.png"
@@ -32,7 +31,7 @@ class DashboardUITests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         write_season(self.tmp.name, 2024)
         write_season(self.tmp.name, 2023, transfers=False)
-        self.loader = Mock(side_effect=lambda season, root: normalize_live(live_payload(), season, datetime.fromtimestamp(NOW, timezone.utc)))
+        self.loader = Mock(side_effect=live_data)
         self.source = UnderstatSource(self.tmp.name, clock=lambda: NOW, live_loader=self.loader)
         self.provider_patch = patch("football_intelligence.understat_data.UnderstatSource", return_value=self.source)
         self.provider_patch.start()
@@ -51,7 +50,9 @@ class DashboardUITests(unittest.TestCase):
         self.assertEqual([tab.label for tab in app.tabs],
                          ["Overview", "Matches", "Standings", "League context", "Season comparison", "Players"])
         self.assertEqual(app.metric[0].value, "3")
-        self.assertTrue(any(m.label == "xA" and m.value == "0.75" for m in app.metric))
+        # The live source publishes no xA: "not available", never a partial or zero value.
+        self.assertTrue(any(m.label == "xA (not available)" and m.value == "—" for m in app.metric))
+        self.assertFalse(any(m.label == "xA (partial)" for m in app.metric))
         app.sidebar.selectbox[0].select(2024).run()
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[0].value, "62")
@@ -84,10 +85,18 @@ class DashboardUITests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.multiselect[0].value, [2023, 2024, 2026])
         tables = [element.value for element in app.dataframe]
-        team_table = next(frame for frame in tables if "PPDA allowed" in frame.columns and "Season" not in frame.columns)
-        self.assertTrue(set(TEAM_LABELS.values()).issubset(team_table.columns))
+        live_team = next(frame for frame in tables if "xPTS" not in frame.columns and "Expected points" in frame.columns
+                         and "Season" not in frame.columns and len(frame) == 1)
+        self.assertNotIn("PPDA allowed", live_team.columns)  # Not published live: hidden, and said so.
+        self.assertTrue(any("Not available for this season" in c.value and "PPDA" in c.value for c in app.caption))
         comparison = next(frame for frame in tables if "Season" in frame.columns)
-        self.assertEqual(list(comparison["xA complete"]), [True, False, True])
+        self.assertEqual(list(comparison["xA complete"]), [True, False, False])
+        self.assertEqual(list(comparison["xA available"]), [True, True, False])
+        self.assertEqual(list(comparison["xG model"]), ["Understat", "Understat", "Sportmonks"])
+        self.assertTrue(any("compare xG, xGA and expected points within the same model" in c.value for c in app.caption))
+        app.sidebar.selectbox[0].select(2024).run()
+        team_table = next(e.value for e in app.dataframe if "PPDA allowed" in e.value.columns and "Season" not in e.value.columns)
+        self.assertTrue(set(TEAM_LABELS.values()).issubset(team_table.columns))
         app.multiselect[0].set_value([2023]).run()
         comparison = next(e.value for e in app.dataframe if "Season" in e.value.columns)
         self.assertEqual(comparison["Season"].tolist(), ["2023/24"])
@@ -97,7 +106,7 @@ class DashboardUITests(unittest.TestCase):
         self.loader.side_effect = ConnectionError()
         app = self.app()
         self.assertFalse(app.exception)
-        self.assertTrue(any("Understat could not load" in msg.value for msg in app.warning))
+        self.assertTrue(any("xGTables could not load" in msg.value for msg in app.warning))
         self.assertTrue(app.multiselect[0].options)
         app.sidebar.selectbox[0].select(2023).run()
         self.assertFalse(app.exception)
@@ -167,8 +176,8 @@ class DashboardUITests(unittest.TestCase):
         self.assertFalse(app.exception)
         cards = {m.label: m.value for m in app.metric}
         self.assertEqual((cards["Points earned"], cards["Position"], cards["Goals for"]), ("7", "1", "5"))
-        self.assertEqual(cards["Expected goals · xG"], "1.70")  # Still Understat, labelled as such.
-        self.assertTrue(any("Expected metrics: Understat snapshot after 1 matches" in c.value for c in app.caption))
+        self.assertEqual(cards["Expected goals · xG"], "1.70")  # Still the live source's, labelled as such.
+        self.assertTrue(any("Expected metrics: xGTables (Sportmonks) after 1 matches" in c.value for c in app.caption))
         table = next(e.value for e in app.dataframe if "GD" in e.value.columns)
         self.assertEqual(table["Points"].tolist(), [7, 3])
         self.assertEqual(table["Logo"].tolist(), [CREST.format(331), CREST.format(359)])
@@ -197,6 +206,30 @@ class DashboardUITests(unittest.TestCase):
         self.assertTrue(any("not been downloaded" in e.value for e in app.error))
         self.loader.assert_not_called()
 
+    def test_archive_match_page_has_shots_and_a_date_without_kickoff_time(self):
+        from football_intelligence.xgtables_data import fetch_history
+        from test_xgtables import CLOCK, FakeSession
+        from xgtables_fixtures import history_files
+        fetch_history(Path(self.tmp.name), [2024], session=FakeSession(history_files(2024)), now=CLOCK, log=lambda m: None)
+        app = self.app()
+        app.sidebar.selectbox[0].select(2024).run()
+        fixtures = next(e.value for e in app.dataframe if "BHA score" in e.value.columns)
+        self.assertEqual(fixtures["Details"].tolist(), ["?match=understat:26001", "?match=understat:26002"])
+        from streamlit.testing.v1 import AppTest
+        page = AppTest.from_file(str(ROOT / "app/streamlit_app.py"), default_timeout=20)
+        page.query_params["match"] = "understat:26001"
+        page.run()
+        self.assertFalse(page.exception)
+        self.assertEqual([tab.label for tab in page.tabs], ["Summary", "Statistics", "Lineups", "Shots"])
+        markup = " ".join(m.value for m in page.markdown)
+        self.assertIn("Sat 17/08/2024", markup)
+        self.assertNotIn("(Rome)", markup)  # Understat has no kickoff time: none is invented.
+        self.assertIn("Brighton · 4-2-3-1", markup)
+        shots = next(e.value for e in page.dataframe if "Outcome" in e.value.columns)
+        self.assertEqual(shots["Outcome"].tolist(), ["Saved", "Goal", "Own goal", "Goal"])
+        self.assertTrue(any("Source: Understat via xGTables" in c.value for c in page.caption))
+        self.loader.assert_called_once()  # The dashboard's live season only; the match page reads disk.
+
     def test_formation_lines_follow_the_formation_from_left_to_right(self):
         def lineup(*codes):
             return [{"position": code, "name": code} for code in codes]
@@ -211,12 +244,16 @@ class DashboardUITests(unittest.TestCase):
         self.assertEqual([short_name(n) for n in ("Jan Paul van Hecke", "Maxim De Cuyper", "Kaoru Mitoma", "Igor")],
                          ["van Hecke", "De Cuyper", "Mitoma", "Igor"])
 
-    def test_live_player_table_shows_readable_position_next_to_name(self):
+    def test_live_player_table_hides_fields_the_source_does_not_publish(self):
         app = self.app()
         self.assertFalse(app.exception)
         player_table = next(e.value for e in app.dataframe if "Apps" in e.value.columns)
-        self.assertEqual(list(player_table.columns[:2]), ["Player", "Position"])
-        self.assertEqual(player_table["Position"].tolist(), ["Forward"])
+        self.assertEqual(list(player_table.columns[:2]), ["Player", "Apps"])  # No position column without positions.
+        self.assertEqual(player_table[["Minutes", "Shots", "xG", "xG / 90"]].values.tolist(), [[90, 4, 1.7, 1.7]])
+        self.assertFalse({"xA", "xGChain", "Non-penalty xG", "Position"} & set(player_table.columns))
+        self.assertTrue(any(c.value.startswith("Not available for this season:") and "xA" in c.value and "xGChain" in c.value
+                            for c in app.caption))
+        self.assertTrue(any(m.label == "xA (not available)" for m in app.metric))
 
     def test_position_codes_become_role_names(self):
         for code, label in (("M S", "Midfielder"), ("F S", "Forward"), ("S", None),
